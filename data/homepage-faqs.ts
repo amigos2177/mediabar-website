@@ -23,8 +23,8 @@ export const homepageFaqs = [
   {
     question: 'How is a project priced?',
     answer:
-      'Scope depends on the creative, crew, locations, talent, shoot days, and post-production. We recommend the right production plan before work begins.',
-    href: '/pricing',
-    linkLabel: 'See what drives video cost →',
+      'For a corporate video in San Antonio, $3,500 to $15,000 is a useful planning range. Filming a single interview at your office usually takes less crew time than filming your team across several locations. Extra shoot days or custom animation can bring the total above $15,000.',
+    href: '/resources/media-bar-answers/corporate-video-cost-san-antonio',
+    linkLabel: 'Read our corporate video cost guide →',
   },
 ] as const

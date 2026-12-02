@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   cleanCompanyGreeting,
   getVerticalAngle,
@@ -400,24 +401,56 @@ export function AdminOutreachClient({ seedLeads }: { seedLeads: MediaBarLead[] }
             MEDIA BAR <span style={{ color: "#CC0000" }}>PRODUCTIONS</span> OUTREACH
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            sessionStorage.removeItem(PASS_KEY);
-            setUnlocked(false);
-            setPasscode("");
-          }}
-          style={{
-            padding: "8px 14px",
-            background: "#181818",
-            border: "1px solid #2A2A2A",
-            color: "#CCCCCC",
-            fontSize: 12,
-            cursor: "pointer",
-          }}
-        >
-          Lock Console
-        </button>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Link
+            href="/admin/outreach"
+            style={{
+              padding: "8px 14px",
+              background: "#CC0000",
+              border: "1px solid #CC0000",
+              color: "#FFFFFF",
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+            }}
+          >
+            Command Center
+          </Link>
+          <Link
+            href="/admin/outreach/playbooks"
+            style={{
+              padding: "8px 14px",
+              background: "#181818",
+              border: "1px solid #2A2A2A",
+              color: "#C9A84C",
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+            }}
+          >
+            Playbooks
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              sessionStorage.removeItem(PASS_KEY);
+              setUnlocked(false);
+              setPasscode("");
+            }}
+            style={{
+              padding: "8px 14px",
+              background: "#181818",
+              border: "1px solid #2A2A2A",
+              color: "#CCCCCC",
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            Lock Console
+          </button>
+        </div>
       </div>
 
       {notice && (

@@ -1,0 +1,1062 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  createProspectAction,
+  deleteProspectAction,
+  markTouchSentAction,
+  seedDefaultPlaybookAction,
+  updateProspectStatusAction,
+} from "@/app/admin/outreach/actions";
+import {
+  formatChannelLabel,
+  interpolateTemplate,
+  PROOF_CLIENT_PRESETS,
+  sortPlaybookSteps,
+} from "@/lib/outreach/templates";
+import type {
+  OutreachKpis,
+  OutreachPlaybook,
+  OutreachProspect,
+  PlaybookStep,
+} from "@/lib/outreach/types";
+import { ReplyPivotDrawer } from "./ReplyPivotDrawer";
+
+interface OutreachCommandCenterProps {
+  configured: boolean;
+  dbError: string | null;
+  playbooks: OutreachPlaybook[];
+  prospects: OutreachProspect[];
+  kpis: OutreachKpis;
+  serverNowIso: string;
+}
+
+type QueueTab = "due_today" | "upcoming" | "replied_booked" | "soft_no" | "all";
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function getStepForProspect(
+  prospect: OutreachProspect,
+  playbook?: OutreachPlaybook
+): { step: PlaybookStep | null; totalSteps: number } {
+  if (!playbook || !playbook.steps.length) {
+    return { step: null, totalSteps: 0 };
+  }
+  const sorted = sortPlaybookSteps(playbook.steps);
+  const found =
+    sorted.find((s) => s.step_number === prospect.current_step) ||
+    sorted[sorted.length - 1] ||
+    null;
+  return { step: found, totalSteps: sorted.length };
+}
+
+export function OutreachCommandCenter({
+  configured,
+  dbError,
+  playbooks,
+  prospects,
+  kpis,
+  serverNowIso,
+}: OutreachCommandCenterProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [busyProspectId, setBusyProspectId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Quick-add form state
+  const [company, setCompany] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactRole, setContactRole] = useState("");
+  const [email, setEmail] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [triggerNote, setTriggerNote] = useState("");
+  const [proofClientPreset, setProofClientPreset] = useState<string>(
+    playbooks[0]?.default_proof_client || "MK Marlow"
+  );
+  const [customProofClient, setCustomProofClient] = useState("");
+  const [playbookId, setPlaybookId] = useState<string>(playbooks[0]?.id || "");
+
+  // Queue state
+  const [activeTab, setActiveTab] = useState<QueueTab>("due_today");
+  const [search, setSearch] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [subjectOverrides, setSubjectOverrides] = useState<
+    Record<string, string>
+  >({});
+  const [bodyOverrides, setBodyOverrides] = useState<Record<string, string>>(
+    {}
+  );
+
+  // Reply / Soft-No Drawer state
+  const [drawerProspect, setDrawerProspect] = useState<OutreachProspect | null>(
+    null
+  );
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }
+
+  const playbookMap = useMemo(() => {
+    const map = new Map<string, OutreachPlaybook>();
+    for (const pb of playbooks) {
+      map.set(pb.id, pb);
+    }
+    return map;
+  }, [playbooks]);
+
+  const nowMs = Date.parse(serverNowIso);
+
+  const filteredProspects = useMemo(() => {
+    return prospects.filter((p) => {
+      const nextMs = Date.parse(p.next_touch_at);
+      if (activeTab === "due_today") {
+        if (!(p.status === "active" && nextMs <= nowMs)) return false;
+      } else if (activeTab === "upcoming") {
+        if (!(p.status === "active" && nextMs > nowMs)) return false;
+      } else if (activeTab === "replied_booked") {
+        if (!(p.status === "replied" || p.status === "booked")) return false;
+      } else if (activeTab === "soft_no") {
+        if (p.status !== "soft_no") return false;
+      }
+
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const hay = `${p.company} ${p.contact_name} ${p.email} ${p.trigger_note} ${p.proof_client}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [prospects, activeTab, search, nowMs]);
+
+  const tabCounts = useMemo(() => {
+    const due = prospects.filter(
+      (p) => p.status === "active" && Date.parse(p.next_touch_at) <= nowMs
+    ).length;
+    const upcoming = prospects.filter(
+      (p) => p.status === "active" && Date.parse(p.next_touch_at) > nowMs
+    ).length;
+    const repliedBooked = prospects.filter(
+      (p) => p.status === "replied" || p.status === "booked"
+    ).length;
+    const softNo = prospects.filter((p) => p.status === "soft_no").length;
+    return {
+      due,
+      upcoming,
+      repliedBooked,
+      softNo,
+      all: prospects.length,
+    };
+  }, [prospects, nowMs]);
+
+  function handleSeedDefaultPlaybook() {
+    startTransition(async () => {
+      const res = await seedDefaultPlaybookAction();
+      if (!res.ok) {
+        showToast(res.error || "Failed to seed playbook.");
+        return;
+      }
+      showToast('Seeded "Video + Google & AI Search Dominance" playbook!');
+      router.refresh();
+    });
+  }
+
+  function handleQuickAdd(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+
+    const effectiveProofClient =
+      proofClientPreset === "__custom__"
+        ? customProofClient.trim() || "MK Marlow"
+        : proofClientPreset;
+    const effectivePlaybookId = playbookId || playbooks[0]?.id || null;
+
+    startTransition(async () => {
+      const res = await createProspectAction({
+        company,
+        contact_name: contactName,
+        contact_role: contactRole,
+        email,
+        linkedin_url: linkedinUrl,
+        trigger_note: triggerNote,
+        proof_client: effectiveProofClient,
+        playbook_id: effectivePlaybookId,
+      });
+
+      if (!res.ok) {
+        setFormError(res.error || "Could not add prospect.");
+        return;
+      }
+
+      setCompany("");
+      setContactName("");
+      setContactRole("");
+      setEmail("");
+      setLinkedinUrl("");
+      setTriggerNote("");
+      setCustomProofClient("");
+      setActiveTab("due_today");
+      if (res.data?.id) {
+        setExpandedId(res.data.id);
+      }
+      showToast(`Added ${company.trim()} to Due Today queue.`);
+      router.refresh();
+    });
+  }
+
+  async function handleCopyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied to clipboard.`);
+    } catch {
+      showToast(`Could not copy ${label.toLowerCase()}.`);
+    }
+  }
+
+  function handleMarkSent(
+    prospect: OutreachProspect,
+    step: PlaybookStep,
+    renderedSubject: string,
+    renderedBody: string
+  ) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await markTouchSentAction({
+        prospectId: prospect.id,
+        stepNumber: step.step_number,
+        channel: step.channel,
+        renderedSubject,
+        renderedBody,
+      });
+      setBusyProspectId(null);
+
+      if (!res.ok) {
+        showToast(res.error || "Failed to log touch.");
+        return;
+      }
+
+      setExpandedId(null);
+      if (res.data?.completedCadence) {
+        showToast(
+          `Logged Step ${step.step_number} for ${prospect.company} — cadence complete (status set to Closed).`
+        );
+      } else {
+        showToast(
+          `Logged Step ${step.step_number} for ${prospect.company} — advanced to Step ${res.data?.nextStep}.`
+        );
+      }
+      router.refresh();
+    });
+  }
+
+  function handleReactivate(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await updateProspectStatusAction({
+        prospectId: prospect.id,
+        status: "active",
+        nextTouchAt: new Date().toISOString(),
+      });
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to reactivate prospect.");
+        return;
+      }
+      showToast(`${prospect.company} moved back to Due Today.`);
+      router.refresh();
+    });
+  }
+
+  function handleDeleteProspect(prospect: OutreachProspect) {
+    if (!window.confirm(`Delete ${prospect.company} and all outreach logs?`)) {
+      return;
+    }
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await deleteProspectAction(prospect.id);
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to delete prospect.");
+        return;
+      }
+      showToast(`Deleted ${prospect.company}.`);
+      router.refresh();
+    });
+  }
+
+  return (
+    <div>
+      {/* Setup / DB Warning Banners */}
+      {!configured && (
+        <div className="outreach-alert outreach-alert-warn">
+          <strong>Supabase environment variables not configured yet.</strong>{" "}
+          Add <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+          <code>SUPABASE_SERVICE_ROLE_KEY</code> to <code>.env.local</code> /
+          Vercel Environment Variables, then run the migration in{" "}
+          <code>
+            supabase/migrations/20261202000000_create_outreach_command_center.sql
+          </code>
+          .
+        </div>
+      )}
+
+      {configured && dbError && (
+        <div className="outreach-alert outreach-alert-error">
+          <strong>Supabase query error:</strong> {dbError}. Make sure you have
+          applied{" "}
+          <code>
+            supabase/migrations/20261202000000_create_outreach_command_center.sql
+          </code>
+          .
+        </div>
+      )}
+
+      {configured && !dbError && playbooks.length === 0 && (
+        <div
+          className="outreach-alert outreach-alert-warn"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <span>
+            No outreach playbooks found yet. Seed the default 5-touch{" "}
+            <strong>Video + Google &amp; AI Search Dominance</strong> playbook
+            to start queueing prospects.
+          </span>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={handleSeedDefaultPlaybook}
+            className="outreach-btn outreach-btn-gold"
+          >
+            {isPending
+              ? "Seeding..."
+              : "Seed Default SA Commercial Playbook"}
+          </button>
+        </div>
+      )}
+
+      {/* 1. Top KPI Bar */}
+      <section className="outreach-kpi-grid" aria-label="Outreach KPIs">
+        <div className="outreach-kpi-card">
+          <p className="outreach-kpi-label">Active Prospects</p>
+          <p className="outreach-kpi-value">{kpis.activeCount}</p>
+          <p className="outreach-kpi-sub">{kpis.totalProspects} total tracked</p>
+        </div>
+        <div
+          className={`outreach-kpi-card ${
+            kpis.dueTodayCount > 0 ? "outreach-kpi-card-highlight" : ""
+          }`}
+        >
+          <p className="outreach-kpi-label">Due Today</p>
+          <p
+            className="outreach-kpi-value"
+            style={{
+              color: kpis.dueTodayCount > 0 ? "#c9a84c" : "#f5f5f5",
+            }}
+          >
+            {kpis.dueTodayCount}
+          </p>
+          <p className="outreach-kpi-sub">Ready for execution</p>
+        </div>
+        <div className="outreach-kpi-card">
+          <p className="outreach-kpi-label">Reply Rate</p>
+          <p className="outreach-kpi-value">{kpis.replyRatePct}%</p>
+          <p className="outreach-kpi-sub">Replied + Soft-No + Booked</p>
+        </div>
+        <div className="outreach-kpi-card">
+          <p className="outreach-kpi-label">Soft-No Nurture</p>
+          <p className="outreach-kpi-value">{kpis.softNoCount}</p>
+          <p className="outreach-kpi-sub">90-day follow-up bench</p>
+        </div>
+        <div className="outreach-kpi-card">
+          <p className="outreach-kpi-label">Calls Booked</p>
+          <p className="outreach-kpi-value" style={{ color: "#86efac" }}>
+            {kpis.bookedCount}
+          </p>
+          <p className="outreach-kpi-sub">12-min screen shares</p>
+        </div>
+      </section>
+
+      {/* 2. Quick-Add Prospect Form (3x3 Research Entry) */}
+      <section className="outreach-panel" aria-label="Quick-Add Prospect">
+        <div className="outreach-panel-header">
+          <div>
+            <p className="outreach-eyebrow">3x3 Research Entry</p>
+            <h2 className="outreach-section-title">Quick-Add Prospect</h2>
+          </div>
+          <Link
+            href="/admin/outreach/playbooks"
+            className="outreach-btn outreach-btn-sm"
+          >
+            Manage Playbooks ({playbooks.length})
+          </Link>
+        </div>
+
+        {formError && (
+          <div className="outreach-alert outreach-alert-error">{formError}</div>
+        )}
+
+        <form onSubmit={handleQuickAdd}>
+          <div className="outreach-form-grid">
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-company">
+                Company *
+              </label>
+              <input
+                id="qa-company"
+                required
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+                placeholder="e.g. Alamo Commercial Builders"
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-contact">
+                Contact Name *
+              </label>
+              <input
+                id="qa-contact"
+                required
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="e.g. Jordan Reyes"
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-role">
+                Contact Role
+              </label>
+              <input
+                id="qa-role"
+                value={contactRole}
+                onChange={(e) => setContactRole(e.target.value)}
+                placeholder="e.g. VP Marketing / Owner"
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-email">
+                Email *
+              </label>
+              <input
+                id="qa-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="jordan@company.com"
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-linkedin">
+                LinkedIn URL
+              </label>
+              <input
+                id="qa-linkedin"
+                type="url"
+                value={linkedinUrl}
+                onChange={(e) => setLinkedinUrl(e.target.value)}
+                placeholder="https://linkedin.com/in/..."
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field outreach-field-span-2">
+              <label className="outreach-label" htmlFor="qa-trigger">
+                3x3 Trigger Note *
+              </label>
+              <input
+                id="qa-trigger"
+                required
+                value={triggerNote}
+                onChange={(e) => setTriggerNote(e.target.value)}
+                placeholder="e.g. your new Loop 1604 clinic opening & 280+ 5-star reviews"
+                className="outreach-input"
+              />
+            </div>
+
+            <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-proof">
+                Local Proof Client
+              </label>
+              <select
+                id="qa-proof"
+                value={proofClientPreset}
+                onChange={(e) => setProofClientPreset(e.target.value)}
+                className="outreach-select"
+              >
+                {PROOF_CLIENT_PRESETS.map((client) => (
+                  <option key={client} value={client}>
+                    {client}
+                  </option>
+                ))}
+                <option value="__custom__">Custom Proof Client...</option>
+              </select>
+              {proofClientPreset === "__custom__" && (
+                <input
+                  value={customProofClient}
+                  onChange={(e) => setCustomProofClient(e.target.value)}
+                  placeholder="Enter local proof client"
+                  className="outreach-input"
+                  style={{ marginTop: 6 }}
+                />
+              )}
+            </div>
+
+            <div className="outreach-field outreach-field-span-2">
+              <label className="outreach-label" htmlFor="qa-playbook">
+                Playbook
+              </label>
+              <select
+                id="qa-playbook"
+                value={playbookId || playbooks[0]?.id || ""}
+                onChange={(e) => setPlaybookId(e.target.value)}
+                className="outreach-select"
+              >
+                {playbooks.length === 0 ? (
+                  <option value="">No playbooks seeded yet</option>
+                ) : (
+                  playbooks.map((pb) => (
+                    <option key={pb.id} value={pb.id}>
+                      {pb.name} ({pb.steps.length} steps · {pb.vertical})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div
+              className="outreach-field outreach-field-span-2"
+              style={{ justifyContent: "flex-end" }}
+            >
+              <button
+                type="submit"
+                disabled={isPending || !configured}
+                className="outreach-btn outreach-btn-primary"
+                style={{ height: 38 }}
+              >
+                {isPending
+                  ? "Adding..."
+                  : "+ Add Prospect to Due Today Queue"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      {/* 3. "Due Today" Execution Queue & Pipeline */}
+      <section className="outreach-panel" aria-label="Execution Queue">
+        <div className="outreach-panel-header">
+          <div>
+            <p className="outreach-eyebrow">Daily Execution Queue</p>
+            <h2 className="outreach-section-title">
+              {activeTab === "due_today"
+                ? `Due Today (${tabCounts.due})`
+                : activeTab === "upcoming"
+                ? `Upcoming Active (${tabCounts.upcoming})`
+                : activeTab === "replied_booked"
+                ? `Replied & Booked (${tabCounts.repliedBooked})`
+                : activeTab === "soft_no"
+                ? `Soft-No 90-Day Nurture (${tabCounts.softNo})`
+                : `All Prospects (${tabCounts.all})`}
+            </h2>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search company, contact, trigger..."
+              className="outreach-input"
+              style={{ width: 240 }}
+            />
+          </div>
+        </div>
+
+        <div className="outreach-tabs" style={{ marginBottom: 16 }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab("due_today")}
+            className={`outreach-tab ${
+              activeTab === "due_today" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Due Today ({tabCounts.due})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("upcoming")}
+            className={`outreach-tab ${
+              activeTab === "upcoming" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Upcoming ({tabCounts.upcoming})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("replied_booked")}
+            className={`outreach-tab ${
+              activeTab === "replied_booked" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Replied / Booked ({tabCounts.repliedBooked})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("soft_no")}
+            className={`outreach-tab ${
+              activeTab === "soft_no" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Soft-No Nurture ({tabCounts.softNo})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("all")}
+            className={`outreach-tab ${
+              activeTab === "all" ? "outreach-tab-active" : ""
+            }`}
+          >
+            All ({tabCounts.all})
+          </button>
+        </div>
+
+        {filteredProspects.length === 0 ? (
+          <div
+            style={{
+              padding: "36px 16px",
+              textAlign: "center",
+              color: "#888888",
+              border: "1px dashed #262626",
+              fontSize: 13,
+            }}
+          >
+            {activeTab === "due_today"
+              ? "Queue clear! No active prospects are due right now. Add a new prospect above or check Upcoming."
+              : "No prospects match this filter."}
+          </div>
+        ) : (
+          <div className="outreach-queue-list">
+            {filteredProspects.map((prospect) => {
+              const playbook = prospect.playbook_id
+                ? playbookMap.get(prospect.playbook_id)
+                : playbooks[0];
+              const { step, totalSteps } = getStepForProspect(
+                prospect,
+                playbook
+              );
+              const isExpanded = expandedId === prospect.id;
+              const isBusy = busyProspectId === prospect.id;
+
+              const defaultSubject = step
+                ? interpolateTemplate(step.subject_template, prospect)
+                : "";
+              const defaultBody = step
+                ? interpolateTemplate(step.body_template, prospect)
+                : "";
+              const overrideKey = `${prospect.id}:${prospect.current_step}`;
+              const renderedSubject =
+                subjectOverrides[overrideKey] ?? defaultSubject;
+              const renderedBody = bodyOverrides[overrideKey] ?? defaultBody;
+
+              return (
+                <div
+                  key={prospect.id}
+                  className={`outreach-row ${
+                    isExpanded ? "outreach-row-expanded" : ""
+                  }`}
+                >
+                  <div
+                    className="outreach-row-summary"
+                    onClick={() =>
+                      setExpandedId(isExpanded ? null : prospect.id)
+                    }
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <strong style={{ fontSize: 15, color: "#ffffff" }}>
+                          {prospect.company}
+                        </strong>
+                        <span style={{ fontSize: 13, color: "#cccccc" }}>
+                          — {prospect.contact_name}
+                          {prospect.contact_role
+                            ? ` (${prospect.contact_role})`
+                            : ""}
+                        </span>
+
+                        {step && prospect.status === "active" && (
+                          <span className="outreach-badge outreach-badge-gold">
+                            Step {step.step_number}/{totalSteps} ·{" "}
+                            {formatChannelLabel(step.channel)}
+                          </span>
+                        )}
+
+                        {prospect.status === "booked" && (
+                          <span className="outreach-badge outreach-badge-green">
+                            Booked
+                          </span>
+                        )}
+                        {prospect.status === "replied" && (
+                          <span className="outreach-badge outreach-badge-gold">
+                            Replied
+                          </span>
+                        )}
+                        {prospect.status === "soft_no" && (
+                          <span className="outreach-badge outreach-badge-red">
+                            Soft-No Nurture
+                          </span>
+                        )}
+                        {prospect.status === "closed" && (
+                          <span className="outreach-badge">Closed</span>
+                        )}
+                        {prospect.reply_tag && (
+                          <span className="outreach-badge">
+                            Tag: {prospect.reply_tag.replace(/_/g, " ")}
+                          </span>
+                        )}
+                      </div>
+
+                      <p
+                        style={{
+                          fontSize: 12,
+                          color: "#999999",
+                          marginTop: 4,
+                        }}
+                      >
+                        <span className="outreach-mono">{prospect.email}</span>
+                        {" · "}Proof:{" "}
+                        <strong style={{ color: "#d4d4d4" }}>
+                          {prospect.proof_client}
+                        </strong>
+                        {" · "}Next touch:{" "}
+                        <strong style={{ color: "#d4d4d4" }}>
+                          {formatShortDate(prospect.next_touch_at)}
+                        </strong>
+                      </p>
+
+                      {prospect.trigger_note && (
+                        <p
+                          style={{
+                            fontSize: 12,
+                            color: "#c9a84c",
+                            marginTop: 3,
+                          }}
+                        >
+                          3x3 Hook: {prospect.trigger_note}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedId(isExpanded ? null : prospect.id)
+                        }
+                        className="outreach-btn outreach-btn-sm"
+                      >
+                        {isExpanded ? "Collapse" : "Open Script"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerProspect(prospect)}
+                        className="outreach-btn outreach-btn-gold outreach-btn-sm"
+                      >
+                        Log Reply / Objection
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="outreach-row-body">
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          marginBottom: 12,
+                        }}
+                      >
+                        <div style={{ fontSize: 12, color: "#999999" }}>
+                          Playbook:{" "}
+                          <strong style={{ color: "#f5f5f5" }}>
+                            {playbook?.name || "Unassigned"}
+                          </strong>
+                          {step ? ` · ${step.label} (Day ${step.day_offset})` : ""}
+                          {prospect.linkedin_url && (
+                            <>
+                              {" · "}
+                              <a
+                                href={prospect.linkedin_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  color: "#c9a84c",
+                                  textDecoration: "underline",
+                                }}
+                              >
+                                Open LinkedIn Profile ↗
+                              </a>
+                            </>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {prospect.status !== "active" && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleReactivate(prospect)}
+                              className="outreach-btn outreach-btn-sm"
+                            >
+                              Move Back to Due Today
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteProspect(prospect)}
+                            className="outreach-btn outreach-btn-danger outreach-btn-sm"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+
+                      {step ? (
+                        <div className="outreach-preview-box">
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                              marginBottom: 10,
+                            }}
+                          >
+                            <span className="outreach-eyebrow">
+                              Interpolated Touch #{step.step_number} —{" "}
+                              {formatChannelLabel(step.channel)}
+                            </span>
+
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: 6,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyText(renderedSubject, "Subject")
+                                }
+                                className="outreach-btn outreach-btn-sm"
+                              >
+                                Copy Subject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyText(renderedBody, "Body")
+                                }
+                                className="outreach-btn outreach-btn-gold outreach-btn-sm"
+                              >
+                                Copy Body
+                              </button>
+                              {prospect.status === "active" && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy || isPending}
+                                  onClick={() =>
+                                    handleMarkSent(
+                                      prospect,
+                                      step,
+                                      renderedSubject,
+                                      renderedBody
+                                    )
+                                  }
+                                  className="outreach-btn outreach-btn-primary outreach-btn-sm"
+                                >
+                                  {isBusy
+                                    ? "Logging..."
+                                    : step.step_number >= totalSteps
+                                    ? "Mark Final Touch Sent (Close)"
+                                    : "Mark Touch Sent"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div
+                            className="outreach-field"
+                            style={{ marginBottom: 10 }}
+                          >
+                            <label className="outreach-label">Subject</label>
+                            <input
+                              value={renderedSubject}
+                              onChange={(e) =>
+                                setSubjectOverrides((prev) => ({
+                                  ...prev,
+                                  [overrideKey]: e.target.value,
+                                }))
+                              }
+                              className="outreach-input outreach-mono"
+                            />
+                          </div>
+
+                          <div className="outreach-field">
+                            <label className="outreach-label">Body</label>
+                            <textarea
+                              rows={8}
+                              value={renderedBody}
+                              onChange={(e) =>
+                                setBodyOverrides((prev) => ({
+                                  ...prev,
+                                  [overrideKey]: e.target.value,
+                                }))
+                              }
+                              className="outreach-textarea"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <p style={{ fontSize: 13, color: "#999999" }}>
+                          No playbook steps found for this prospect. Seed or
+                          assign a playbook in{" "}
+                          <Link
+                            href="/admin/outreach/playbooks"
+                            style={{ color: "#c9a84c", textDecoration: "underline" }}
+                          >
+                            Playbooks
+                          </Link>
+                          .
+                        </p>
+                      )}
+
+                      {prospect.notes && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            padding: "10px 12px",
+                            background: "#161616",
+                            borderLeft: "3px solid #c9a84c",
+                            fontSize: 12,
+                            color: "#d4d4d4",
+                          }}
+                        >
+                          <strong style={{ color: "#c9a84c" }}>Notes:</strong>{" "}
+                          {prospect.notes}
+                        </div>
+                      )}
+
+                      {prospect.logs && prospect.logs.length > 0 && (
+                        <div style={{ marginTop: 14 }}>
+                          <p
+                            className="outreach-label"
+                            style={{ marginBottom: 6 }}
+                          >
+                            Sent Touch History ({prospect.logs.length})
+                          </p>
+                          <div
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 6,
+                            }}
+                          >
+                            {prospect.logs.map((log) => (
+                              <div
+                                key={log.id}
+                                style={{
+                                  padding: "8px 10px",
+                                  background: "#0a0a0a",
+                                  border: "1px solid #222222",
+                                  fontSize: 12,
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  justifyContent: "space-between",
+                                  gap: 8,
+                                }}
+                              >
+                                <span>
+                                  <strong style={{ color: "#c9a84c" }}>
+                                    Step {log.step_number}
+                                  </strong>{" "}
+                                  ({formatChannelLabel(log.channel)}) —{" "}
+                                  <span className="outreach-mono">
+                                    {log.rendered_subject || "Direct message"}
+                                  </span>
+                                </span>
+                                <span style={{ color: "#777777" }}>
+                                  {formatShortDate(log.sent_at)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Slide-Over Reply & Soft-No Pivot Drawer */}
+      <ReplyPivotDrawer
+        key={drawerProspect?.id || "closed"}
+        prospect={drawerProspect}
+        onClose={() => setDrawerProspect(null)}
+        onToast={showToast}
+      />
+
+      {/* Toast Confirmation */}
+      {toast && (
+        <div className="outreach-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -76,3 +76,49 @@ export interface OutreachKpis {
   bookedCount: number;
   totalProspects: number;
 }
+
+export type LeadRunStatus = "running" | "succeeded" | "imported" | "failed";
+export type LeadTier = "A" | "B" | "C";
+export type LeadCandidateStatus = "pending" | "approved" | "rejected";
+
+export interface OutreachLeadRun {
+  id: string;
+  apify_run_id: string;
+  dataset_id: string;
+  search_query: string;
+  location: string;
+  vertical: string;
+  playbook_id: string | null;
+  max_results: number;
+  status: LeadRunStatus;
+  raw_count: number;
+  qualified_count: number;
+  error_message: string;
+  created_at: string;
+}
+
+export interface OutreachLeadCandidate {
+  id: string;
+  run_id: string | null;
+  playbook_id: string | null;
+  company: string;
+  website: string;
+  phone: string;
+  city: string;
+  category: string;
+  rating: number | null;
+  reviews_count: number;
+  has_homepage_video: boolean;
+  contact_name: string;
+  contact_role: string;
+  email: string;
+  linkedin_url: string;
+  trigger_note: string;
+  proof_client: string;
+  tier: LeadTier;
+  fit_score: number;
+  ai_rationale: string;
+  status: LeadCandidateStatus;
+  prospect_id: string | null;
+  created_at: string;
+}

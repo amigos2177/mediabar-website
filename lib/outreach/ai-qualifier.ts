@@ -1,0 +1,304 @@
+import type { LeadTier } from "./types";
+import type { RawScrapedBusiness, WebsiteSignals } from "./apify";
+
+export interface EnrichedScrapedBusiness {
+  index: number;
+  business: RawScrapedBusiness;
+  signals: WebsiteSignals;
+}
+
+export interface QualifiedLeadOutput {
+  index: number;
+  tier: LeadTier;
+  fit_score: number;
+  contact_name: string;
+  contact_role: string;
+  trigger_note: string;
+  proof_client: string;
+  ai_rationale: string;
+}
+
+function getGeminiKey(): string {
+  return (process.env.GEMINI_API_KEY || "").trim();
+}
+
+function getOpenAiKey(): string {
+  return (process.env.OPENAI_API_KEY || "").trim();
+}
+
+export function getConfiguredAiProvider(): "gemini" | "openai" | null {
+  if (getGeminiKey()) return "gemini";
+  if (getOpenAiKey()) return "openai";
+  return null;
+}
+
+function inferNameFromEmail(email: string): string {
+  if (!email || !email.includes("@")) return "Leadership Team";
+  const local = email.split("@")[0].toLowerCase();
+  const generic = new Set([
+    "info",
+    "contact",
+    "hello",
+    "sales",
+    "support",
+    "admin",
+    "office",
+    "team",
+    "marketing",
+    "frontdesk",
+    "appointments",
+    "intake",
+  ]);
+  if (generic.has(local)) return "Leadership Team";
+  const parts = local
+    .split(/[._-]+/)
+    .filter((p) => p.length > 1 && !/^\d+$/.test(p));
+  if (parts.length === 0) return "Leadership Team";
+  return parts
+    .slice(0, 2)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(" ");
+}
+
+function fallbackProofClient(vertical: string, category: string): string {
+  const v = `${vertical} ${category}`.toLowerCase();
+  if (v.includes("solar") || v.includes("energy") || v.includes("hvac")) {
+    return "ATMA Energy";
+  }
+  if (
+    v.includes("medical") ||
+    v.includes("clinic") ||
+    v.includes("ortho") ||
+    v.includes("health") ||
+    v.includes("dental") ||
+    v.includes("spa")
+  ) {
+    return "Guadalupe Regional Medical Center";
+  }
+  if (
+    v.includes("bank") ||
+    v.includes("finance") ||
+    v.includes("law") ||
+    v.includes("attorney") ||
+    v.includes("insurance")
+  ) {
+    return "RBFCU";
+  }
+  return "MK Marlow";
+}
+
+function buildSystemPrompt(vertical: string): string {
+  return `You are the B2B outbound research strategist for Media Bar Productions in San Antonio, TX (commercial video production + Google & AI search visibility, $5k–$25k projects).
+You are evaluating scraped local businesses in the "${vertical}" vertical to qualify them for cold outreach.
+
+For EACH business in the input array, return an object in the JSON array "leads" with:
+- "index": exact integer index from input
+- "tier": "A" (80-100: established local B2B/high-ticket business, strong reviews, clear video or digital authority gap), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
+- "fit_score": integer 0 to 100
+- "contact_name": infer a realistic person's name ONLY if clearly present in the email address (e.g. sarah.jones@ -> "Sarah Jones"); otherwise use "Team"
+- "contact_role": short role like "Owner / Managing Partner" or "Marketing Lead"
+- "trigger_note": a crisp, natural 6-14 word 3x3 research hook that reads cleanly after "quick question re: " and "Noticed " (no quotes, no trailing period). Example: "your 240+ 5-star reviews in San Antonio & commercial project portfolio" or "your Stone Oak orthopedic practice growth & video-free homepage"
+- "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "ATMA Energy" (solar/home services/trades), "RBFCU" (corporate/finance/law/regional brands), "Guadalupe Regional Medical Center" (medical/healthcare/clinics/med spas)
+- "ai_rationale": 1 concise sentence explaining the score and commercial video opportunity.
+
+Return ONLY valid JSON of the shape: { "leads": [ ... ] }.`;
+}
+
+async function callGemini(
+  systemPrompt: string,
+  userPayload: string
+): Promise<QualifiedLeadOutput[]> {
+  const apiKey = getGeminiKey();
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPayload }] }],
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: "application/json",
+        },
+      }),
+      cache: "no-store",
+    }
+  );
+
+  const data = (await res.json().catch(() => ({}))) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+    error?: { message?: string };
+  };
+
+  if (!res.ok) {
+    throw new Error(
+      data.error?.message || `Gemini API failed (${res.status}).`
+    );
+  }
+
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const parsed = JSON.parse(rawText) as { leads?: QualifiedLeadOutput[] };
+  return Array.isArray(parsed.leads) ? parsed.leads : [];
+}
+
+async function callOpenAi(
+  systemPrompt: string,
+  userPayload: string
+): Promise<QualifiedLeadOutput[]> {
+  const apiKey = getOpenAiKey();
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      temperature: 0.3,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPayload },
+      ],
+    }),
+    cache: "no-store",
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: { message?: string };
+  };
+
+  if (!res.ok) {
+    throw new Error(
+      data.error?.message || `OpenAI API failed (${res.status}).`
+    );
+  }
+
+  const rawText = data.choices?.[0]?.message?.content || "";
+  const parsed = JSON.parse(rawText) as { leads?: QualifiedLeadOutput[] };
+  return Array.isArray(parsed.leads) ? parsed.leads : [];
+}
+
+function buildHeuristicFallback(
+  items: EnrichedScrapedBusiness[],
+  vertical: string
+): QualifiedLeadOutput[] {
+  return items.map(({ index, business, signals }) => {
+    const score = Math.min(
+      95,
+      50 +
+        (business.reviewsCount >= 50 ? 20 : business.reviewsCount >= 15 ? 10 : 0) +
+        (!signals.hasHomepageVideo ? 15 : 0) +
+        (signals.foundEmail ? 10 : 0)
+    );
+    const tier: LeadTier = score >= 80 ? "A" : score >= 62 ? "B" : "C";
+    return {
+      index,
+      tier,
+      fit_score: score,
+      contact_name: inferNameFromEmail(signals.foundEmail),
+      contact_role: "Owner / Marketing Lead",
+      trigger_note:
+        business.reviewsCount > 0
+          ? `your ${business.reviewsCount}+ Google reviews in ${business.city || "San Antonio"} & local reputation`
+          : `your ${business.category || vertical} footprint in ${business.city || "San Antonio"}`,
+      proof_client: fallbackProofClient(vertical, business.category),
+      ai_rationale: signals.hasHomepageVideo
+        ? "Established local business with existing video presence; potential upgrade & search visibility angle."
+        : "Established local business with no detected homepage video — strong Media Bar brand film & search fit.",
+    };
+  });
+}
+
+export async function qualifyLeadsWithAi(
+  items: EnrichedScrapedBusiness[],
+  vertical: string
+): Promise<{
+  results: Map<number, QualifiedLeadOutput>;
+  providerUsed: "gemini" | "openai" | "heuristic";
+}> {
+  if (items.length === 0) {
+    return { results: new Map(), providerUsed: "heuristic" };
+  }
+
+  const systemPrompt = buildSystemPrompt(vertical);
+  const compactInput = items.map(({ index, business, signals }) => ({
+    index,
+    company: business.company,
+    category: business.category,
+    city: business.city,
+    rating: business.rating,
+    reviewsCount: business.reviewsCount,
+    website: business.website,
+    pageTitle: signals.pageTitle,
+    metaDescription: signals.metaDescription,
+    hasHomepageVideo: signals.hasHomepageVideo,
+    email: signals.foundEmail,
+    linkedinUrl: signals.foundLinkedIn,
+  }));
+
+  const userPayload = JSON.stringify({ leads: compactInput });
+
+  let rawOutputs: QualifiedLeadOutput[] | null = null;
+  let providerUsed: "gemini" | "openai" | "heuristic" = "heuristic";
+
+  if (getGeminiKey()) {
+    try {
+      rawOutputs = await callGemini(systemPrompt, userPayload);
+      providerUsed = "gemini";
+    } catch {
+      rawOutputs = null;
+    }
+  }
+
+  if (!rawOutputs && getOpenAiKey()) {
+    try {
+      rawOutputs = await callOpenAi(systemPrompt, userPayload);
+      providerUsed = "openai";
+    } catch {
+      rawOutputs = null;
+    }
+  }
+
+  const fallbackMap = new Map(
+    buildHeuristicFallback(items, vertical).map((r) => [r.index, r])
+  );
+
+  const results = new Map<number, QualifiedLeadOutput>(fallbackMap);
+
+  if (rawOutputs) {
+    for (const out of rawOutputs) {
+      if (typeof out.index !== "number" || !fallbackMap.has(out.index)) {
+        continue;
+      }
+      const fb = fallbackMap.get(out.index)!;
+      const tier: LeadTier =
+        out.tier === "A" || out.tier === "B" || out.tier === "C"
+          ? out.tier
+          : fb.tier;
+      const fitScore =
+        typeof out.fit_score === "number"
+          ? Math.max(0, Math.min(100, Math.round(out.fit_score)))
+          : fb.fit_score;
+
+      results.set(out.index, {
+        index: out.index,
+        tier,
+        fit_score: fitScore,
+        contact_name: (out.contact_name || fb.contact_name).trim(),
+        contact_role: (out.contact_role || fb.contact_role).trim(),
+        trigger_note: (out.trigger_note || fb.trigger_note).trim(),
+        proof_client: (out.proof_client || fb.proof_client).trim(),
+        ai_rationale: (out.ai_rationale || fb.ai_rationale).trim(),
+      });
+    }
+  }
+
+  return { results, providerUsed };
+}

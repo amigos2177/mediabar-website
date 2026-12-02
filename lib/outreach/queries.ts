@@ -1,6 +1,10 @@
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/admin";
+import { isApifyConfigured } from "./apify";
+import { getConfiguredAiProvider } from "./ai-qualifier";
 import type {
   OutreachKpis,
+  OutreachLeadCandidate,
+  OutreachLeadRun,
   OutreachLog,
   OutreachPlaybook,
   OutreachProspect,
@@ -21,6 +25,16 @@ export interface PlaybooksPageData {
   configured: boolean;
   dbError: string | null;
   playbooks: OutreachPlaybook[];
+}
+
+export interface LeadFinderPageData {
+  configured: boolean;
+  apifyConfigured: boolean;
+  aiProvider: "gemini" | "openai" | null;
+  dbError: string | null;
+  playbooks: OutreachPlaybook[];
+  runs: OutreachLeadRun[];
+  candidates: OutreachLeadCandidate[];
 }
 
 function normalizePlaybook(row: Record<string, unknown>): OutreachPlaybook {
@@ -195,6 +209,81 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
       prospects: [],
       kpis: emptyKpis,
       serverNowIso,
+    };
+  }
+}
+
+export async function loadLeadFinderData(): Promise<LeadFinderPageData> {
+  const apifyConfigured = isApifyConfigured();
+  const aiProvider = getConfiguredAiProvider();
+
+  if (!isSupabaseConfigured()) {
+    return {
+      configured: false,
+      apifyConfigured,
+      aiProvider,
+      dbError: null,
+      playbooks: [],
+      runs: [],
+      candidates: [],
+    };
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const [playbooksRes, runsRes, candidatesRes] = await Promise.all([
+      supabase
+        .from("outreach_playbooks")
+        .select("*")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("outreach_lead_runs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(12),
+      supabase
+        .from("outreach_lead_candidates")
+        .select("*")
+        .order("fit_score", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(120),
+    ]);
+
+    const firstError =
+      playbooksRes.error || runsRes.error || candidatesRes.error;
+    if (firstError) {
+      return {
+        configured: true,
+        apifyConfigured,
+        aiProvider,
+        dbError: firstError.message,
+        playbooks: [],
+        runs: [],
+        candidates: [],
+      };
+    }
+
+    return {
+      configured: true,
+      apifyConfigured,
+      aiProvider,
+      dbError: null,
+      playbooks: (playbooksRes.data || []).map((row) =>
+        normalizePlaybook(row as Record<string, unknown>)
+      ),
+      runs: (runsRes.data || []) as OutreachLeadRun[],
+      candidates: (candidatesRes.data || []) as OutreachLeadCandidate[],
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      apifyConfigured,
+      aiProvider,
+      dbError:
+        err instanceof Error ? err.message : "Unable to load Lead Finder data.",
+      playbooks: [],
+      runs: [],
+      candidates: [],
     };
   }
 }

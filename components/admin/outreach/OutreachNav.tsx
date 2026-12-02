@@ -11,6 +11,8 @@ export function OutreachNav() {
   const [isPending, startTransition] = useTransition();
 
   const isPlaybooks = pathname.startsWith("/admin/outreach/playbooks");
+  const isDiscover = pathname.startsWith("/admin/outreach/discover");
+  const isCommandCenter = !isPlaybooks && !isDiscover;
 
   function handleLock() {
     startTransition(async () => {
@@ -35,10 +37,18 @@ export function OutreachNav() {
         <Link
           href="/admin/outreach"
           className={`outreach-nav-link ${
-            !isPlaybooks ? "outreach-nav-link-active" : ""
+            isCommandCenter ? "outreach-nav-link-active" : ""
           }`}
         >
           Command Center
+        </Link>
+        <Link
+          href="/admin/outreach/discover"
+          className={`outreach-nav-link ${
+            isDiscover ? "outreach-nav-link-active" : ""
+          }`}
+        >
+          Lead Finder (AI + Apify)
         </Link>
         <Link
           href="/admin/outreach/playbooks"

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Resend } from "resend";
 import {
   clearAdminSessionCookie,
   createAdminSessionCookie,
@@ -9,6 +10,10 @@ import {
   verifyAdminPasscode,
 } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import {
+  rewriteOutreachEmailWithAi,
+  type RewriteEmailInput,
+} from "@/lib/outreach/ai-qualifier";
 import {
   computeNextTouchAt,
   DEFAULT_SA_COMMERCIAL_PLAYBOOK,
@@ -563,6 +568,108 @@ export async function deletePlaybookAction(id: string): Promise<ActionResult> {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to delete playbook.",
+    };
+  }
+}
+
+export async function rewriteTouchWithAiAction(
+  input: RewriteEmailInput
+): Promise<ActionResult<{ subject: string; body: string; provider: string }>> {
+  try {
+    await requireAdminSession();
+    const instruction = input.instruction.trim();
+    if (!instruction) {
+      return {
+        ok: false,
+        error: "Tell the AI what kind of email you want it to write.",
+      };
+    }
+
+    const result = await rewriteOutreachEmailWithAi({
+      ...input,
+      instruction,
+    });
+
+    return { ok: true, data: result };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Failed to generate email with AI.",
+    };
+  }
+}
+
+function getOutreachSender() {
+  const raw = (
+    process.env.MEDIABAR_OUTREACH_FROM || "hello@mediabarproductions.com"
+  ).trim();
+  const from = raw.includes("<") ? raw : `Ruben Garcia <${raw}>`;
+  const replyTo = (
+    process.env.MEDIABAR_OUTREACH_REPLY_TO ||
+    (raw.includes("<") ? raw.match(/<([^>]+)>/)?.[1] : raw) ||
+    "hello@mediabarproductions.com"
+  ).trim();
+  return { from, replyTo };
+}
+
+export async function sendEmailAndMarkTouchAction(input: {
+  prospectId: string;
+  toEmail: string;
+  stepNumber: number;
+  channel: string;
+  renderedSubject: string;
+  renderedBody: string;
+}): Promise<ActionResult<{ completedCadence: boolean; nextStep: number }>> {
+  try {
+    await requireAdminSession();
+
+    const apiKey = (process.env.RESEND_API_KEY || "").trim();
+    if (!apiKey) {
+      return {
+        ok: false,
+        error: "RESEND_API_KEY is not configured in Vercel Environment Variables.",
+      };
+    }
+
+    const to = input.toEmail.trim().toLowerCase();
+    if (!to || !to.includes("@")) {
+      return { ok: false, error: "Prospect does not have a valid email address." };
+    }
+
+    const subject = input.renderedSubject.trim();
+    const text = input.renderedBody.trim();
+    if (!subject || !text) {
+      return { ok: false, error: "Subject and email body cannot be empty." };
+    }
+
+    const resend = new Resend(apiKey);
+    const { from, replyTo } = getOutreachSender();
+
+    const { error: sendError } = await resend.emails.send({
+      from,
+      to,
+      replyTo,
+      subject,
+      text,
+    });
+
+    if (sendError) {
+      return { ok: false, error: sendError.message };
+    }
+
+    // Email sent successfully — now log in outreach_logs and advance cadence
+    return await markTouchSentAction({
+      prospectId: input.prospectId,
+      stepNumber: input.stepNumber,
+      channel: input.channel,
+      renderedSubject: subject,
+      renderedBody: text,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to send email.",
     };
   }
 }

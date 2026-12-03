@@ -7,7 +7,9 @@ import {
   createProspectAction,
   deleteProspectAction,
   markTouchSentAction,
+  rewriteTouchWithAiAction,
   seedDefaultPlaybookAction,
+  sendEmailAndMarkTouchAction,
   updateProspectStatusAction,
 } from "@/app/admin/outreach/actions";
 import {
@@ -97,6 +99,9 @@ export function OutreachCommandCenter({
   const [bodyOverrides, setBodyOverrides] = useState<Record<string, string>>(
     {}
   );
+  const [aiPrompts, setAiPrompts] = useState<Record<string, string>>({});
+  const [aiWritingKey, setAiWritingKey] = useState<string | null>(null);
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
 
   // Reply / Soft-No Drawer state
   const [drawerProspect, setDrawerProspect] = useState<OutreachProspect | null>(
@@ -259,6 +264,102 @@ export function OutreachCommandCenter({
         );
       }
       router.refresh();
+    });
+  }
+
+  function handleSendEmailNow(
+    prospect: OutreachProspect,
+    step: PlaybookStep,
+    renderedSubject: string,
+    renderedBody: string
+  ) {
+    if (
+      !window.confirm(
+        `Send this email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}`
+      )
+    ) {
+      return;
+    }
+    setSendingEmailId(prospect.id);
+    startTransition(async () => {
+      const res = await sendEmailAndMarkTouchAction({
+        prospectId: prospect.id,
+        toEmail: prospect.email,
+        stepNumber: step.step_number,
+        channel: step.channel,
+        renderedSubject,
+        renderedBody,
+      });
+      setSendingEmailId(null);
+
+      if (!res.ok) {
+        showToast(res.error || "Failed to send email.");
+        return;
+      }
+
+      setExpandedId(null);
+      if (res.data?.completedCadence) {
+        showToast(
+          `Email sent to ${prospect.email} — cadence complete (status set to Closed).`
+        );
+      } else {
+        showToast(
+          `Email sent to ${prospect.email} — logged & advanced to Step ${res.data?.nextStep}!`
+        );
+      }
+      router.refresh();
+    });
+  }
+
+  function handleAiRewrite(
+    prospect: OutreachProspect,
+    step: PlaybookStep,
+    overrideKey: string,
+    currentSubject: string,
+    currentBody: string,
+    instructionOverride?: string
+  ) {
+    const instruction = (
+      instructionOverride ??
+      aiPrompts[overrideKey] ??
+      ""
+    ).trim();
+
+    if (!instruction) {
+      showToast("Type what you want AI to write (or click a quick tone chip).");
+      return;
+    }
+
+    setAiWritingKey(overrideKey);
+    startTransition(async () => {
+      const res = await rewriteTouchWithAiAction({
+        company: prospect.company,
+        contactName: prospect.contact_name,
+        contactRole: prospect.contact_role,
+        triggerNote: prospect.trigger_note,
+        proofClient: prospect.proof_client,
+        notes: prospect.notes,
+        channel: step.channel,
+        currentSubject,
+        currentBody,
+        instruction,
+      });
+      setAiWritingKey(null);
+
+      if (!res.ok || !res.data) {
+        showToast(res.error || "AI rewrite failed.");
+        return;
+      }
+
+      setSubjectOverrides((prev) => ({
+        ...prev,
+        [overrideKey]: res.data!.subject,
+      }));
+      setBodyOverrides((prev) => ({
+        ...prev,
+        [overrideKey]: res.data!.body,
+      }));
+      showToast(`Draft rewritten with ${res.data.provider === "gemini" ? "Gemini" : "OpenAI"}!`);
     });
   }
 
@@ -884,47 +985,208 @@ export function OutreachCommandCenter({
                                 gap: 6,
                               }}
                             >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyText(renderedSubject, "Subject")
-                                }
-                                className="outreach-btn outreach-btn-sm"
-                              >
-                                Copy Subject
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyText(renderedBody, "Body")
-                                }
-                                className="outreach-btn outreach-btn-gold outreach-btn-sm"
-                              >
-                                Copy Body
-                              </button>
-                              {prospect.status === "active" && (
                                 <button
                                   type="button"
-                                  disabled={isBusy || isPending}
                                   onClick={() =>
-                                    handleMarkSent(
+                                    handleCopyText(renderedSubject, "Subject")
+                                  }
+                                  className="outreach-btn outreach-btn-sm"
+                                >
+                                  Copy Subject
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopyText(renderedBody, "Body")
+                                  }
+                                  className="outreach-btn outreach-btn-gold outreach-btn-sm"
+                                >
+                                  Copy Body
+                                </button>
+                                {prospect.status === "active" &&
+                                  step.channel.startsWith("email") && (
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        sendingEmailId === prospect.id ||
+                                        isBusy ||
+                                        isPending
+                                      }
+                                      onClick={() =>
+                                        handleSendEmailNow(
+                                          prospect,
+                                          step,
+                                          renderedSubject,
+                                          renderedBody
+                                        )
+                                      }
+                                      className="outreach-btn outreach-btn-primary outreach-btn-sm"
+                                    >
+                                      {sendingEmailId === prospect.id
+                                        ? "Sending..."
+                                        : "Send Email & Mark Sent"}
+                                    </button>
+                                  )}
+                                {prospect.status === "active" && (
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      isBusy ||
+                                      sendingEmailId === prospect.id ||
+                                      isPending
+                                    }
+                                    onClick={() =>
+                                      handleMarkSent(
+                                        prospect,
+                                        step,
+                                        renderedSubject,
+                                        renderedBody
+                                      )
+                                    }
+                                    className="outreach-btn outreach-btn-sm"
+                                  >
+                                    {isBusy
+                                      ? "Logging..."
+                                      : step.step_number >= totalSteps
+                                      ? "Mark Final Sent (Close)"
+                                      : "Mark Sent Manually"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* AI Email Writer / Rewrite Assistant */}
+                            <div
+                              style={{
+                                background: "#121212",
+                                border: "1px solid #262626",
+                                padding: "12px 14px",
+                                marginBottom: 14,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 8,
+                                  marginBottom: 8,
+                                }}
+                              >
+                                <span
+                                  className="outreach-label"
+                                  style={{ color: "#c9a84c" }}
+                                >
+                                  AI Email Writer (Tell AI how to write or rewrite this)
+                                </span>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: 6,
+                                  }}
+                                >
+                                  {[
+                                    {
+                                      label: "Warm & Less Salesy",
+                                      prompt:
+                                        "Rewrite this to sound genuinely warm, neighborly, and zero-salesy. Just a friendly San Antonio business owner saying hi, complimenting their work, and offering to share a quick video idea if they ever want one.",
+                                    },
+                                    {
+                                      label: "Short & Casual (3 Lines)",
+                                      prompt:
+                                        "Make this ultra-short (3 sentences max), casual, conversational, and low-pressure. No marketing jargon at all.",
+                                    },
+                                    {
+                                      label: "Soft Local Intro",
+                                      prompt:
+                                        "Write a soft local introduction from Ruben at Media Bar Productions in San Antonio. Mention we admire their local reputation and would love to be on their radar whenever they next update their brand video.",
+                                    },
+                                    {
+                                      label: "Free Video Idea",
+                                      prompt:
+                                        "Keep it friendly and helpful — offer to send over a quick 60-second custom video concept tailored to their business, no strings attached and no meeting required.",
+                                    },
+                                  ].map((chip) => (
+                                    <button
+                                      key={chip.label}
+                                      type="button"
+                                      disabled={aiWritingKey === overrideKey}
+                                      onClick={() => {
+                                        setAiPrompts((prev) => ({
+                                          ...prev,
+                                          [overrideKey]: chip.prompt,
+                                        }));
+                                        handleAiRewrite(
+                                          prospect,
+                                          step,
+                                          overrideKey,
+                                          renderedSubject,
+                                          renderedBody,
+                                          chip.prompt
+                                        );
+                                      }}
+                                      className="outreach-btn outreach-btn-sm"
+                                      style={{ fontSize: 10, padding: "4px 8px" }}
+                                    >
+                                      {chip.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  gap: 8,
+                                }}
+                              >
+                                <input
+                                  value={aiPrompts[overrideKey] || ""}
+                                  onChange={(e) =>
+                                    setAiPrompts((prev) => ({
+                                      ...prev,
+                                      [overrideKey]: e.target.value,
+                                    }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      handleAiRewrite(
+                                        prospect,
+                                        step,
+                                        overrideKey,
+                                        renderedSubject,
+                                        renderedBody
+                                      );
+                                    }
+                                  }}
+                                  placeholder="e.g. Make it super chill and friendly, compliment their solar reviews, no pitch — just introduce myself as a San Antonio neighbor..."
+                                  className="outreach-input"
+                                  style={{ flex: 1, minWidth: 240 }}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={aiWritingKey === overrideKey}
+                                  onClick={() =>
+                                    handleAiRewrite(
                                       prospect,
                                       step,
+                                      overrideKey,
                                       renderedSubject,
                                       renderedBody
                                     )
                                   }
-                                  className="outreach-btn outreach-btn-primary outreach-btn-sm"
+                                  className="outreach-btn outreach-btn-gold outreach-btn-sm"
                                 >
-                                  {isBusy
-                                    ? "Logging..."
-                                    : step.step_number >= totalSteps
-                                    ? "Mark Final Touch Sent (Close)"
-                                    : "Mark Touch Sent"}
+                                  {aiWritingKey === overrideKey
+                                    ? "Writing..."
+                                    : "Write with AI"}
                                 </button>
-                              )}
+                              </div>
                             </div>
-                          </div>
 
                           <div
                             className="outreach-field"

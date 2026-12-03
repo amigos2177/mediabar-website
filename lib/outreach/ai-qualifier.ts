@@ -302,3 +302,137 @@ export async function qualifyLeadsWithAi(
 
   return { results, providerUsed };
 }
+
+export interface RewriteEmailInput {
+  company: string;
+  contactName: string;
+  contactRole: string;
+  triggerNote: string;
+  proofClient: string;
+  notes: string;
+  channel: string;
+  currentSubject: string;
+  currentBody: string;
+  instruction: string;
+}
+
+export async function rewriteOutreachEmailWithAi(
+  input: RewriteEmailInput
+): Promise<{ subject: string; body: string; provider: "gemini" | "openai" }> {
+  const systemPrompt = `You write genuine, warm, human B2B outreach messages for Ruben Garcia, founder of Media Bar Productions in San Antonio, TX (commercial video production + Google/AI search visibility).
+
+Style rules:
+- Sound like a real local San Antonio business owner writing a quick personal note to a neighbor — NEVER sound like a generic cold-email marketer or agency pitch.
+- No buzzwords ("synergy", "elevate", "skyrocket", "dominate", "unlock", "game-changer").
+- Short paragraphs (1–2 sentences each), plain text, easy to read on a phone.
+- Follow the user's custom instruction closely.
+- Keep the sign-off natural (e.g. "Best,\nRuben Garcia\nMedia Bar Productions | San Antonio, TX" or shorter if casual).
+- Return ONLY valid JSON with keys: { "subject": "...", "body": "..." }.`;
+
+  const userPayload = JSON.stringify({
+    prospect: {
+      company: input.company,
+      contactName: input.contactName,
+      contactRole: input.contactRole,
+      triggerNote: input.triggerNote,
+      localProofClient: input.proofClient,
+      notes: input.notes,
+    },
+    channel: input.channel,
+    currentSubject: input.currentSubject,
+    currentBody: input.currentBody,
+    instruction: input.instruction,
+  });
+
+  if (getGeminiKey()) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          getGeminiKey()
+        )}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPayload }] }],
+            generationConfig: {
+              temperature: 0.65,
+              responseMimeType: "application/json",
+            },
+          }),
+          cache: "no-store",
+        }
+      );
+
+      const data = (await res.json().catch(() => ({}))) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+        error?: { message?: string };
+      };
+
+      if (res.ok) {
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const parsed = JSON.parse(rawText) as {
+          subject?: string;
+          body?: string;
+        };
+        if (parsed.body) {
+          return {
+            subject: (parsed.subject || input.currentSubject).trim(),
+            body: parsed.body.trim(),
+            provider: "gemini",
+          };
+        }
+      }
+    } catch {
+      // Fall through to OpenAI if available
+    }
+  }
+
+  if (getOpenAiKey()) {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getOpenAiKey()}`,
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        temperature: 0.65,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPayload },
+        ],
+      }),
+      cache: "no-store",
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string };
+    };
+
+    if (!res.ok) {
+      throw new Error(
+        data.error?.message || `OpenAI API failed (${res.status}).`
+      );
+    }
+
+    const rawText = data.choices?.[0]?.message?.content || "";
+    const parsed = JSON.parse(rawText) as { subject?: string; body?: string };
+    if (parsed.body) {
+      return {
+        subject: (parsed.subject || input.currentSubject).trim(),
+        body: parsed.body.trim(),
+        provider: "openai",
+      };
+    }
+  }
+
+  throw new Error(
+    "No AI provider available. Check that GEMINI_API_KEY (or OPENAI_API_KEY) is set in Vercel."
+  );
+}

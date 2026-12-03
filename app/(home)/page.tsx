@@ -6,6 +6,7 @@ import Layout from '../../components/Layout'
 import GoogleReviews from '../../components/GoogleReviews'
 import HomeHeroMedia from '../../components/HomeHeroMedia'
 import HomeRevealObserver from '../../components/HomeRevealObserver'
+import QuickContactBar from '../../components/QuickContactBar'
 import { MediaBarAnswersFeature } from '../../components/MediaBarAnswersFeature'
 import VimeoPlayer from '../../components/VimeoPlayer'
 import LiteYouTubeEmbed from '../../components/LiteYouTubeEmbed'
@@ -133,37 +134,37 @@ const services = [
   {
     label: 'Corporate Video Production',
     href: '/video-production/corporate',
-    description: 'San Antonio brand films, executive stories, recruiting, training, and internal communications.',
+    description: 'Corporate video production in San Antonio for brand films, executive interviews, recruiting, training, and internal communications.',
     iconIndex: 0,
   },
   {
-    label: 'Commercials',
+    label: 'TV & Digital Commercials',
     href: '/video-production/commercials',
-    description: 'Broadcast and digital campaigns built to earn attention and stay memorable.',
+    description: 'San Antonio commercial video production for broadcast TV, connected TV (CTV), and paid social campaigns across Texas.',
     iconIndex: 1,
   },
   {
-    label: 'Event Coverage',
+    label: 'Event & Conference Video',
     href: '/video-production/events',
-    description: 'Event video production for conferences, galas, keynotes, recaps, and session content.',
+    description: 'Multi-camera San Antonio event video production for conferences, galas, keynotes, same-day recaps, and speaker clips.',
     iconIndex: 2,
   },
   {
-    label: 'Live Streaming',
+    label: 'Live Streaming & Webcasts',
     href: '/video-production/live-streaming',
-    description: 'Multi-camera live production for audiences in the room and around the world.',
+    description: 'San Antonio live streaming company for multi-camera conferences, town halls, hybrid events, and broadcast webcasts.',
     iconIndex: 7,
   },
   {
-    label: 'Post Production',
+    label: 'Video Editing & Post-Production',
     href: '/video-production/post-production',
-    description: 'Video post-production with editorial, color, audio, graphics, captions, and delivery.',
+    description: 'San Antonio video editing, color grading, sound mixing, motion graphics, captions, and multi-format delivery.',
     iconIndex: 8,
   },
   {
-    label: 'Motion Graphics',
+    label: 'Motion Graphics & Animation',
     href: '/video-production/motion-graphics',
-    description: 'Motion graphics, animation, and visual systems that make complex ideas clear.',
+    description: '2D/3D motion graphics, B2B explainer videos, product visualization, and animated visual systems in San Antonio.',
     iconIndex: 6,
   },
 ]
@@ -267,16 +268,16 @@ export default function HomePage() {
         <HomeHeroMedia />
         <div className="hero-overlay" />
         <div className="hero-content">
-          <p className="hero-eyebrow">Media Bar Productions · Local crew since 2010</p>
+          <p className="hero-eyebrow">Media Bar Productions · San Antonio Video Production Company Since 2010</p>
           <h1 className="hero-headline">
-            Video Production in San Antonio{' '}
-            <span className="hero-headline-geo">A clear plan from the start.</span>
+            Video Production San Antonio{' '}
+            <span className="hero-headline-geo">Full-Service Crew &amp; Studio.</span>
           </h1>
           <p className="hero-sub">
-            We’re a San Antonio video production company making commercials, corporate films, and event videos.
-            For <Link href="/work/rbfcu-keldon-johnson">RBFCU</Link>, our crew filmed three Keldon Johnson
+            Media Bar Productions is a full-service San Antonio video production company producing corporate videos, broadcast commercials, event coverage, healthcare films, and live streams across Texas since March 2010.
+            For <Link href="/work/rbfcu-keldon-johnson">RBFCU</Link>, our San Antonio crew filmed three Keldon Johnson
             commercials and a photo shoot in four hours. For <Link href="/work/watch/st-engineering-brand-film">ST Engineering</Link>,
-            we filmed employees, facilities, and operations to show prospective hires the work they’d be joining.
+            we produced a corporate recruiting film showing prospective hires the real people and operations behind the work.
           </p>
           <div className="hero-ctas">
             <Link href="/project-planner" className="btn-red" data-conversion-placement="home-hero">Start a Project</Link>
@@ -322,11 +323,11 @@ export default function HomePage() {
         <div className="reel-section-inner">
           <div className="reel-header">
             <div>
-              <h2 className="section-title">See <em>The Work</em></h2>
+              <h2 className="section-title">San Antonio Video Production <em>Portfolio</em></h2>
             </div>
             <div className="reel-header-copy">
               <p className="reel-description">
-                Watch a campaign spot, step onto the conference floor, or see how we bring collectible cards to life.
+                Watch San Antonio commercials, corporate brand films, conference recaps, and motion graphics produced by our local team.
               </p>
               <Link href="/work" className="reel-all-link">
                 View all work <span aria-hidden="true">→</span>
@@ -344,8 +345,8 @@ export default function HomePage() {
       {/* ─── 4. FEATURED CASE STUDY ─── */}
       <section className="featured-work" data-reveal>
         <div className="featured-inner">
-          <p className="eyebrow">Featured Work</p>
-          <h2 className="section-title">A Campaign Built to <em>Go Beyond</em></h2>
+          <p className="eyebrow">Featured San Antonio Commercial Campaign</p>
+          <h2 className="section-title">Commercial Video Production: <em>RBFCU Go Beyond Banking</em></h2>
           <article className="featured-card">
             <div className="featured-visual">
               <Image
@@ -358,7 +359,7 @@ export default function HomePage() {
             <div className="featured-copy">
               <p className="featured-kicker">RBFCU · Broadcast Campaign</p>
               <h3 className="featured-title">
-                Five Commercials
+                Five Commercials{' '}
                 <span>One connected campaign.</span>
               </h3>
               <dl className="featured-brief">
@@ -396,18 +397,14 @@ export default function HomePage() {
           <div className="answer-intro">
             <p className="eyebrow">San Antonio Video Production</p>
             <h2 className="answer-title" id="homepage-answers-title">
-              In our studio{' '}
-              <em>or on location?</em>
+              San Antonio Production Studio{' '}
+              <em>&amp; On-Location Filming</em>
             </h2>
             <p>
-              For interviews or product demonstrations, our San Antonio studio near
-              Loop 410 has a white stage, overhead lighting, and acoustic treatment.
-              Bring your own crew or have ours handle the shoot.
+              For executive interviews, commercials, or product demonstrations, our San Antonio production studio at 8610 N New Braunfels Ave near Loop 410 features two controlled stages, white cyc walls, an overhead DMX lighting grid, acoustic treatment, teleprompters, and a control room. Bring your own crew or have our San Antonio crew handle the shoot.
             </p>
             <p>
-              When the workplace is part of the story, we come to you. For a recruiting
-              film, that can mean interviewing employees and filming them at work.
-              For a conference, we plan around the speaker schedule and venue access.
+              When your workplace or venue is part of the story, we come to you across San Antonio, <Link href="/locations/austin">Austin</Link>, <Link href="/locations/dallas">Dallas-Fort Worth</Link>, and <Link href="/locations/houston">Houston</Link>. For a corporate recruiting film, we interview employees and capture operations on site; for a conference, we coordinate multi-camera audio, speaker capture, and fast recap turnaround.
             </p>
             <ul className="home-project-links" aria-label="Studio and location filming">
               <li><Link href="/studio">See the studio and check availability <span aria-hidden="true">→</span></Link></li>
@@ -430,8 +427,8 @@ export default function HomePage() {
 
       {/* ─── 6. SERVICES GRID ─── */}
       <section className="section section-dark" data-reveal>
-        <p className="eyebrow">Our Services</p>
-        <h2 className="section-title">One Team, <em>Every Frame</em></h2>
+        <p className="eyebrow">Full-Service Video Production</p>
+        <h2 className="section-title">San Antonio Video Production <em>Services</em></h2>
         <div className="services-grid">
           {services.map((svc, i) => (
             <Link key={svc.href} href={svc.href} className="service-card">
@@ -455,8 +452,10 @@ export default function HomePage() {
             </div>
             <nav className="specialty-links" aria-label="Specialized video production services">
               {[
+                ['Financial Services Video', '/video-production/financial-services'],
                 ['Interview & Discussion', '/video-production/interview'],
                 ['Medical & Healthcare', '/video-production/medical'],
+                ['Animated Patient Education', '/video-production/animated-patient-education'],
                 ['Aerial & Drone', '/video-production/aerial'],
                 ['Food & Beverage', '/video-production/food'],
                 ['Real Estate', '/video-production/real-estate'],
@@ -485,10 +484,9 @@ export default function HomePage() {
         <div className="process-layout">
           <div className="process-intro">
             <p className="eyebrow">The Media Bar Experience</p>
-            <h2 className="section-title">Big Production. <em>No Black Box.</em></h2>
+            <h2 className="section-title">San Antonio Video Production <em>Process</em></h2>
             <p>
-              You get a clear plan, a direct line to the team, and a private project space
-              where timelines, files, feedback, approvals, and final delivery stay together.
+              Whether you need corporate video production in San Antonio, a multi-market Texas TV commercial, or conference coverage, you get a clear plan, direct access to our crew, and a private project space where timelines, files, feedback, approvals, and final delivery stay together.
             </p>
             <Link href="/how-we-work" className="btn-red">See How We Work</Link>
           </div>
@@ -524,8 +522,8 @@ export default function HomePage() {
 
       {/* ─── 9. AWARDS ─── */}
       <section className="section section-dark" style={{ textAlign: 'center' }} data-reveal>
-        <p className="eyebrow">Recognition</p>
-        <h2 className="section-title" style={{ marginBottom: 0 }}>Award-Winning <em>Production</em></h2>
+        <p className="eyebrow">Recognition Since 2010</p>
+        <h2 className="section-title" style={{ marginBottom: 0 }}>Award-Winning <em>San Antonio Video Production</em></h2>
         <div className="awards-grid">
           <div className="award-card">
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#C9A84C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{margin: '0 auto 12px', display: 'block'}}>
@@ -569,9 +567,9 @@ export default function HomePage() {
       {/* ─── 10. COST TEASER ─── */}
       <section className="section section-dark2" style={{ textAlign: 'center' }} data-reveal>
         <p className="eyebrow">What It Costs</p>
-        <h2 className="section-title" style={{ marginBottom: '24px' }}>What Goes Into the Cost of a <em>Video Production</em></h2>
+        <h2 className="section-title" style={{ marginBottom: '24px' }}>San Antonio Video Production <em>Pricing &amp; Estimates</em></h2>
         <p style={{ fontSize: '16px', lineHeight: '1.75', color: 'rgba(255,255,255,0.55)', maxWidth: '680px', margin: '0 auto 44px' }}>
-          Every project is scoped individually - a 30-second social spot and a multi-day brand film don&rsquo;t carry the same budget. We&rsquo;ll recommend the right scope for your goals, and you own all the footage we shoot.
+          Every San Antonio video production estimate is scoped around your goal, shoot days, studio or location logistics, post-production finish, and deliverables. You receive a clear itemized quote before cameras roll—and you own all raw footage we capture for your project.
         </p>
         <Link href="/pricing" className="btn-red">See What Drives Cost</Link>
       </section>
@@ -579,14 +577,16 @@ export default function HomePage() {
       {/* ─── 11. GOOGLE REVIEWS ─── */}
       <GoogleReviews />
 
+      <QuickContactBar />
+
       {/* ─── 12. FINAL CTA ─── */}
       <section className="cta-section" data-reveal>
-        <h2 className="cta-headline">Start With <em>Whatever You Know</em></h2>
-        <p className="cta-sub">Plan a production or ask a quick question. Either way, a real person will help.</p>
+        <h2 className="cta-headline">Plan Your San Antonio <em>Video Production</em></h2>
+        <p className="cta-sub">Share your project goals, timeline, or question with our San Antonio production team—no complete brief required.</p>
         <div className="cta-actions">
           <Link href="/project-planner" className="btn-red" data-conversion-placement="home-final">Start a Project</Link>
           <Link href="/contact#contact-form" className="btn-outline" data-conversion-placement="home-final">Ask a Question</Link>
-          <a href="tel:2102799442" className="cta-phone">210-279-9442</a>
+          <a href="tel:+12102799442" className="cta-phone">210-279-9442</a>
         </div>
       </section>
       </div>

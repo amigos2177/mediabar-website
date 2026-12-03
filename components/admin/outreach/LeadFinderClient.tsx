@@ -320,7 +320,7 @@ export function LeadFinderClient({
             <p className="outreach-eyebrow">
               Apify Google Maps + Website Video Scan +{" "}
               {aiProvider === "gemini"
-                ? "Gemini 2.5 Flash"
+                ? "Gemini 3.8 Flash"
                 : aiProvider === "openai"
                 ? "OpenAI GPT-4o-mini"
                 : "AI Qualifier"}

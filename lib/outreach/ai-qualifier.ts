@@ -109,46 +109,60 @@ For EACH business in the input array, return an object in the JSON array "leads"
 Return ONLY valid JSON of the shape: { "leads": [ ... ] }.`;
 }
 
+const GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-2.5-flash",
+] as const;
+
 async function callGemini(
   systemPrompt: string,
   userPayload: string
 ): Promise<QualifiedLeadOutput[]> {
   const apiKey = getGeminiKey();
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPayload }] }],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: "application/json",
-        },
-      }),
-      cache: "no-store",
-    }
-  );
+  let lastError = "Gemini request failed.";
 
-  const data = (await res.json().catch(() => ({}))) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-    error?: { message?: string };
-  };
-
-  if (!res.ok) {
-    throw new Error(
-      data.error?.message || `Gemini API failed (${res.status}).`
+  for (const model of GEMINI_MODELS) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userPayload }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json",
+          },
+        }),
+        cache: "no-store",
+      }
     );
+
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+      error?: { message?: string };
+    };
+
+    if (!res.ok) {
+      lastError = data.error?.message || `Gemini (${model}) failed (${res.status}).`;
+      continue;
+    }
+
+    const rawText = (data.candidates?.[0]?.content?.parts?.[0]?.text || "")
+      .replace(/^```json\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+    const parsed = JSON.parse(rawText) as { leads?: QualifiedLeadOutput[] };
+    return Array.isArray(parsed.leads) ? parsed.leads : [];
   }
 
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  const parsed = JSON.parse(rawText) as { leads?: QualifiedLeadOutput[] };
-  return Array.isArray(parsed.leads) ? parsed.leads : [];
+  throw new Error(lastError);
 }
 
 async function callOpenAi(
@@ -353,8 +367,7 @@ Style rules:
   const geminiKey = getGeminiKey();
 
   if (geminiKey) {
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-    for (const model of models) {
+    for (const model of GEMINI_MODELS) {
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(

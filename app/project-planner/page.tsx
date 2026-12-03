@@ -17,7 +17,7 @@ const steps = [
   {
     number: '03',
     title: 'Add logistics',
-    copy: 'Give us the timing, location, and working budget you know today.',
+    copy: 'Give us the timing, target date, and shoot location you know today.',
   },
   {
     number: '04',

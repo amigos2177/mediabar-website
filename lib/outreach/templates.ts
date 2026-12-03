@@ -215,7 +215,16 @@ export function interpolateTemplate(
   >
 ): string {
   const fullName = (prospect.contact_name || "").trim() || "there";
-  const firstName = fullName.split(/\s+/)[0] || "there";
+  const lowerFull = fullName.toLowerCase();
+  const isGenericContact =
+    lowerFull === "team" ||
+    lowerFull === "leadership team" ||
+    lowerFull === "leadership" ||
+    lowerFull === "owner" ||
+    lowerFull === "marketing team";
+  const firstName = isGenericContact
+    ? "there"
+    : fullName.split(/\s+/)[0] || "there";
   const values: Record<string, string> = {
     contact_name: firstName,
     contact_full_name: fullName,

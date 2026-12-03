@@ -946,7 +946,7 @@ export function OutreachCommandCenter({
                           <div className="outreach-field">
                             <label className="outreach-label">Body</label>
                             <textarea
-                              rows={8}
+                              rows={Math.max(14, renderedBody.split("\n").length + 3)}
                               value={renderedBody}
                               onChange={(e) =>
                                 setBodyOverrides((prev) => ({
@@ -955,6 +955,12 @@ export function OutreachCommandCenter({
                                 }))
                               }
                               className="outreach-textarea"
+                              style={{
+                                minHeight: 320,
+                                padding: "14px 16px",
+                                fontSize: 14,
+                                lineHeight: 1.65,
+                              }}
                             />
                           </div>
                         </div>

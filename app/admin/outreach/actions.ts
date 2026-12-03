@@ -14,6 +14,7 @@ import {
   rewriteOutreachEmailWithAi,
   type RewriteEmailInput,
 } from "@/lib/outreach/ai-qualifier";
+import { buildOutreachEmailHtml } from "@/lib/outreach/email-html";
 import {
   computeNextTouchAt,
   DEFAULT_SA_COMMERCIAL_PLAYBOOK,
@@ -645,12 +646,14 @@ export async function sendEmailAndMarkTouchAction(input: {
 
     const resend = new Resend(apiKey);
     const { from, replyTo } = getOutreachSender();
+    const html = buildOutreachEmailHtml(text);
 
     const { error: sendError } = await resend.emails.send({
       from,
       to,
       replyTo,
       subject,
+      html,
       text,
     });
 

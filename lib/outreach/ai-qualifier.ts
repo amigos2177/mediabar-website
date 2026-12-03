@@ -19,7 +19,12 @@ export interface QualifiedLeadOutput {
 }
 
 function getGeminiKey(): string {
-  return (process.env.GEMINI_API_KEY || "").trim();
+  return (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    ""
+  ).trim();
 }
 
 function getOpenAiKey(): string {
@@ -344,36 +349,58 @@ Style rules:
     instruction: input.instruction,
   });
 
-  if (getGeminiKey()) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          getGeminiKey()
-        )}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPayload }] }],
-            generationConfig: {
-              temperature: 0.65,
-              responseMimeType: "application/json",
-            },
-          }),
-          cache: "no-store",
+  let lastError = "";
+  const geminiKey = getGeminiKey();
+
+  if (geminiKey) {
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    for (const model of models) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            geminiKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPayload }] }],
+              generationConfig: {
+                temperature: 0.65,
+                responseMimeType: "application/json",
+              },
+            }),
+            cache: "no-store",
+          }
+        );
+
+        const data = (await res.json().catch(() => ({}))) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+          error?: { message?: string };
+        };
+
+        if (!res.ok) {
+          lastError = `Gemini (${model}) error ${res.status}: ${
+            data.error?.message || "request failed"
+          }`;
+          continue;
         }
-      );
 
-      const data = (await res.json().catch(() => ({}))) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-        error?: { message?: string };
-      };
+        const rawText = (
+          data.candidates?.[0]?.content?.parts?.[0]?.text || ""
+        )
+          .replace(/^```json\s*/i, "")
+          .replace(/```\s*$/i, "")
+          .trim();
 
-      if (res.ok) {
-        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (!rawText) {
+          lastError = `Gemini (${model}) returned an empty response.`;
+          continue;
+        }
+
         const parsed = JSON.parse(rawText) as {
           subject?: string;
           body?: string;
@@ -385,9 +412,13 @@ Style rules:
             provider: "gemini",
           };
         }
+        lastError = `Gemini (${model}) response did not include a body field.`;
+      } catch (err) {
+        lastError =
+          err instanceof Error
+            ? `Gemini (${model}): ${err.message}`
+            : `Gemini (${model}) request failed.`;
       }
-    } catch {
-      // Fall through to OpenAI if available
     }
   }
 
@@ -432,7 +463,11 @@ Style rules:
     }
   }
 
+  if (lastError) {
+    throw new Error(lastError);
+  }
+
   throw new Error(
-    "No AI provider available. Check that GEMINI_API_KEY (or OPENAI_API_KEY) is set in Vercel."
+    "No AI provider key found. Set GEMINI_API_KEY (or OPENAI_API_KEY) in Vercel Environment Variables and redeploy."
   );
 }

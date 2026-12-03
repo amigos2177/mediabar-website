@@ -11,7 +11,7 @@ const description =
   'Corporate video production in San Antonio for brand films, leadership, customer stories, and recruiting. Local crew and studio, one team through delivery.'
 
 export const metadata = buildMetadata({
-  title: 'Corporate Video Production San Antonio | Crew | Media Bar',
+  title: 'Corporate Video Production San Antonio | Media Bar',
   description,
   path,
   ogImage: '/images/clients-bts-9.jpg',

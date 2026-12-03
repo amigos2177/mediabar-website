@@ -274,7 +274,10 @@ export default function HomePage() {
             <span className="hero-headline-geo">Full-Service Crew &amp; Studio.</span>
           </h1>
           <p className="hero-sub">
-            Media Bar Productions is a full-service San Antonio video production company producing corporate videos, broadcast commercials, event coverage, healthcare films, and live streams across Texas since March 2010.
+            Media Bar Productions is a full-service San Antonio video production company delivering{' '}
+            <Link href="/video-production/corporate">corporate video production</Link>,{' '}
+            <Link href="/video-production/commercials">broadcast commercials</Link>,{' '}
+            <Link href="/video-production/events">event coverage</Link>, healthcare films, and live streams across Texas since March 2010.
             For <Link href="/work/rbfcu-keldon-johnson">RBFCU</Link>, our San Antonio crew filmed three Keldon Johnson
             commercials and a photo shoot in four hours. For <Link href="/work/watch/st-engineering-brand-film">ST Engineering</Link>,
             we produced a corporate recruiting film showing prospective hires the real people and operations behind the work.

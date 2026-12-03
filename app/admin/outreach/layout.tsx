@@ -23,9 +23,11 @@ export default async function OutreachAdminLayout({
   }
 
   return (
-    <div className="outreach-shell">
-      <OutreachNav />
-      {children}
+    <div className="outreach-page-bg">
+      <div className="outreach-shell">
+        <OutreachNav />
+        {children}
+      </div>
     </div>
   );
 }

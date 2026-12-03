@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { unlockAdminAction } from "@/app/admin/outreach/actions";
@@ -25,24 +26,26 @@ export function AdminPasscodeGate() {
   }
 
   return (
-    <div style={{ maxWidth: 420, margin: "96px auto", padding: "0 20px" }}>
-      <div
-        style={{
-          background: "#111111",
-          border: "1px solid #262626",
-          padding: 28,
-          textAlign: "center",
-        }}
-      >
-        <p className="outreach-eyebrow" style={{ marginBottom: 8 }}>
-          Private Admin Console
+    <div className="outreach-gate-wrap">
+      <div className="outreach-gate-card">
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
+          <Image
+            src="/images/mediabar-logo.png"
+            alt="Media Bar Productions"
+            width={1113}
+            height={325}
+            priority
+            style={{ width: "auto", height: 44, display: "block" }}
+          />
+        </div>
+        <p className="outreach-eyebrow" style={{ marginBottom: 6 }}>
+          San Antonio Studio Workspace
         </p>
-        <h1 style={{ fontSize: 26, fontWeight: 700, marginBottom: 8 }}>
-          MEDIA BAR <span style={{ color: "#CC0000" }}>OUTREACH</span>
+        <h1 style={{ fontSize: 24, fontWeight: 700, color: "#ffffff", marginBottom: 8 }}>
+          Welcome back, Ruben
         </h1>
-        <p style={{ fontSize: 13, color: "#999999", marginBottom: 20 }}>
-          Enter your Media Bar admin passcode to unlock the B2B Cold Outreach
-          Command Center.
+        <p style={{ fontSize: 14, color: "#9e9ea9", marginBottom: 24, lineHeight: 1.55 }}>
+          Enter your studio passcode to open your Outreach Command Center &amp; Lead Finder.
         </p>
 
         {error && (
@@ -57,17 +60,17 @@ export function AdminPasscodeGate() {
             required
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Enter admin passcode..."
+            placeholder="Studio passcode..."
             className="outreach-input"
-            style={{ marginBottom: 12 }}
+            style={{ marginBottom: 14, textAlign: "center" }}
           />
           <button
             type="submit"
             disabled={isPending}
             className="outreach-btn outreach-btn-primary"
-            style={{ width: "100%", padding: "12px 16px" }}
+            style={{ width: "100%", padding: "12px 16px", fontSize: 13 }}
           >
-            {isPending ? "Verifying..." : "Unlock Command Center"}
+            {isPending ? "Unlocking..." : "Open Studio Workspace"}
           </button>
         </form>
       </div>

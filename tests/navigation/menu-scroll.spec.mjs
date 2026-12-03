@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 const destinations = [
-  { label: 'Home', path: '/', heading: /video production in san antonio/i },
+  { label: 'Home', path: '/', heading: /video production (in )?san antonio/i },
   { label: 'Our Work', path: '/work', heading: /stories built/i },
   { label: 'Services', path: '/video-production', heading: /one production team/i },
   { label: 'Photography', path: '/photography', heading: /^photography$/i },

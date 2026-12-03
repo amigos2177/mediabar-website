@@ -3,7 +3,7 @@ import { BreadcrumbJsonLd } from '@/components/JsonLd'
 
 export const metadata = buildMetadata({
   title: 'Plan Your Video Project | Media Bar Productions',
-  description: 'Plan your video project in four guided steps. Share goals, deliverables, timeline, location, and working budget with our San Antonio production team.',
+  description: 'Plan your video project in four guided steps. Share goals, deliverables, timeline, and shoot location with our San Antonio production team.',
   path: '/project-planner',
 })
 

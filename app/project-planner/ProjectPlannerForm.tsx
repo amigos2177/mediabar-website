@@ -75,14 +75,6 @@ const timelines = [
   'Not Sure Yet',
 ]
 
-const budgets = [
-  'Under $5,000',
-  '$5,000 - $15,000',
-  '$15,000 - $50,000',
-  '$50,000+',
-  'Not sure yet',
-]
-
 const stepLabels = ['Project', 'Deliverables', 'Logistics', 'Review']
 
 const stepGuidance = [
@@ -97,9 +89,9 @@ const stepGuidance = [
     points: ['Include primary deliverables', 'Consider shorter cutdowns', 'Mark every likely channel'],
   },
   {
-    title: 'Estimates are welcome',
-    copy: 'Timing and budget help us right-size the approach. Both can be refined after the first conversation.',
-    points: ['Budget is optional', 'A city or TBD is enough', 'Share a brief, deck, or reference link'],
+    title: 'Logistics can stay flexible',
+    copy: 'Timing and location help us plan crew availability and production approach. Everything can be refined after our first conversation.',
+    points: ['A rough timeline is enough', 'A city or TBD works for location', 'Share a brief, deck, or reference link'],
   },
   {
     title: 'Reviewed personally',
@@ -115,7 +107,6 @@ type PlannerFields = {
   deliverables: string[]
   channels: string[]
   timeline: string
-  budget: string
   shootLocation: string
   targetDate: string
   referenceLink: string
@@ -135,7 +126,6 @@ const initialFields: PlannerFields = {
   deliverables: [],
   channels: [],
   timeline: '',
-  budget: '',
   shootLocation: '',
   targetDate: '',
   referenceLink: '',
@@ -361,7 +351,6 @@ export default function ProjectPlannerForm() {
           company: fields.company,
           discoverySource: fields.discoverySource,
           service: fields.service,
-          budget: fields.budget,
           timeline: fields.timeline,
           message: projectSummary,
           website: fields.website,
@@ -402,13 +391,11 @@ export default function ProjectPlannerForm() {
         }, 'generate_lead')
       }
       if (trackSubmission &&
-        ['Corporate Video', 'Commercials'].includes(fields.service) &&
-        ['$5,000 - $15,000', '$15,000 - $50,000', '$50,000+'].includes(fields.budget)) {
+        ['Corporate Video', 'Commercials', 'Financial Services Video'].includes(fields.service)) {
         trackAnalyticsEvent('qualified_project_inquiry', {
           ...receiptProperties,
           ...conversionProperties(),
           service: fields.service,
-          budget_range: fields.budget,
           leadType: 'project_brief',
         })
       }
@@ -566,31 +553,6 @@ export default function ProjectPlannerForm() {
                   </select>
                 </div>
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="planner-budget">Working budget <span>Optional</span></label>
-                  <select
-                    id="planner-budget"
-                    className={styles.control}
-                    value={fields.budget}
-                    onChange={(event) => update('budget', event.target.value)}
-                  >
-                    <option value="">Choose a range</option>
-                    {budgets.map((budget) => <option key={budget}>{budget}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div className={styles.fieldGrid}>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="planner-location">Shoot location <span>Optional</span></label>
-                  <input
-                    id="planner-location"
-                    className={styles.control}
-                    maxLength={160}
-                    value={fields.shootLocation}
-                    onChange={(event) => update('shootLocation', event.target.value)}
-                    placeholder="City, venue, or TBD"
-                  />
-                </div>
-                <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="planner-date">Target date <span>Optional</span></label>
                   <input
                     id="planner-date"
@@ -600,6 +562,17 @@ export default function ProjectPlannerForm() {
                     onChange={(event) => update('targetDate', event.target.value)}
                   />
                 </div>
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="planner-location">Shoot location <span>Optional</span></label>
+                <input
+                  id="planner-location"
+                  className={styles.control}
+                  maxLength={160}
+                  value={fields.shootLocation}
+                  onChange={(event) => update('shootLocation', event.target.value)}
+                  placeholder="City, venue, or TBD"
+                />
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel} htmlFor="planner-reference">Brief, deck, or reference link <span>Optional</span></label>
@@ -625,7 +598,7 @@ export default function ProjectPlannerForm() {
                 <div><span>Service</span><strong>{fields.service}</strong></div>
                 <div><span>Goal</span><strong>{fields.goal}</strong></div>
                 <div><span>Deliverables</span><strong>{fields.deliverables.join(', ')}</strong></div>
-                <div><span>Timeline</span><strong>{fields.timeline}{fields.budget ? ` • ${fields.budget}` : ''}</strong></div>
+                <div><span>Timeline</span><strong>{fields.timeline}</strong></div>
               </div>
               <div className={styles.fieldGrid}>
                 <div className={styles.field}>

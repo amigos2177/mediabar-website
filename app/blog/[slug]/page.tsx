@@ -27,7 +27,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const ogImage = post.featuredImage
     ? `https://www.mediabarproductions.com${post.featuredImage}`
     : undefined
-  const pageTitle = post.seoTitle ?? `${post.title} | Media Bar Productions`
+  const rawTitle = post.seoTitle ?? `${post.title} | Media Bar Productions`
+  const pageTitle = /san antonio/i.test(rawTitle) ? rawTitle : `${rawTitle} | San Antonio`
   return {
     title: pageTitle,
     description: post.excerpt,

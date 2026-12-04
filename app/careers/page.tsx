@@ -5,7 +5,7 @@ import { BreadcrumbJsonLd } from '@/components/JsonLd'
 import { buildMetadata } from '@/lib/seo'
 
 export const metadata = buildMetadata({
-  title: 'Video Production Careers & Freelance Crew | Media Bar',
+  title: 'San Antonio Video Production Careers & Crew | Media Bar',
   description:
     'Connect with Media Bar Productions for freelance production opportunities, crew introductions, and future collaboration in San Antonio and across Texas.',
   path: '/careers',

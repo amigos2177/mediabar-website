@@ -98,8 +98,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const indexable = isWatchPageIndexable(project)
 
+  const rawTitle = project.seoTitle || `${project.title} | Media Bar Productions`
+  const pageTitle = /san antonio/i.test(rawTitle) ? rawTitle : `${rawTitle} | San Antonio`
+
   return {
-    title: project.seoTitle || `${project.title} | Media Bar Productions`,
+    title: pageTitle,
     description,
     alternates: { canonical },
     ...(!indexable ? { robots: { index: false, follow: true } } : {}),

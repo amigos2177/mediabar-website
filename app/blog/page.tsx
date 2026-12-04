@@ -7,7 +7,7 @@ import { buildMetadata } from '@/lib/seo'
 import styles from './blog.module.css'
 
 export const metadata = buildMetadata({
-  title: 'Video Production Insights | Media Bar Productions',
+  title: 'San Antonio Video Production Insights & Blog | Media Bar',
   description: 'Practical guides to corporate, commercial, healthcare, event, and social video production from an award-winning San Antonio production team.',
   path: '/blog',
 })

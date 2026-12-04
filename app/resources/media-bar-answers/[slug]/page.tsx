@@ -33,8 +33,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const episode = getMediaBarAnswer(slug)
   if (!episode) return {}
 
+  const rawTitle = episode.video.metaTitle ?? episode.video.title
+  const pageTitle = /san antonio/i.test(rawTitle) ? rawTitle : `${rawTitle} | San Antonio | Media Bar`
   return buildMetadata({
-    title: episode.video.metaTitle ?? episode.video.title,
+    title: pageTitle,
     description: episode.video.description,
     path: `${libraryPath}/${episode.slug}`,
     ogImage: episode.video.thumbnailUrl,

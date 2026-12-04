@@ -8,7 +8,7 @@ import styles from './spotlight.module.css'
 
 export const dynamic = 'force-dynamic'
 export const metadata = buildMetadata({
-  title: 'Texas Business Spotlight | A Media Bar YouTube Series',
+  title: 'Texas Business Spotlight | San Antonio YouTube Series | Media Bar',
   description: 'Apply for Texas Business Spotlight, a new Media Bar YouTube series. Three businesses in San Antonio, Boerne, and New Braunfels receive a complimentary feature.',
   path: '/business-spotlight',
   ogImage: '/business-spotlight/opengraph-image',

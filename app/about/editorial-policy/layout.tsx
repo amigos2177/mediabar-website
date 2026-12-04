@@ -5,7 +5,7 @@ import {
 } from '@/components/JsonLd'
 
 export const metadata = buildMetadata({
-  title: 'Editorial Standards | Media Bar Productions',
+  title: 'Editorial Standards | San Antonio Video | Media Bar Productions',
   description:
     'How Media Bar Productions creates, reviews, updates, and corrects its production guides and company content.',
   path: '/about/editorial-policy',

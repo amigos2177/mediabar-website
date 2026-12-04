@@ -9,7 +9,7 @@ import styles from './page.module.css'
 const path = '/work/ae-forged-by-war-host-production'
 const imageRoot = '/images/work/ae-forged-by-war'
 export const metadata: Metadata = {
-  title: 'A&E Host-Introduction Filming | Media Bar Productions',
+  title: 'A&E Host-Introduction Filming | San Antonio | Media Bar',
   description: 'Behind the scenes of Media Bar Productions’ host-introduction filming for A&E’s Forged by War: The Navy SEALs, a HISTORY documentary special.',
   alternates: { canonical: path },
   openGraph: { title: 'Forged by War: The Navy SEALs — Behind the Introduction', description: 'A five-person Media Bar crew. A host-introduction shoot for A&E. Go behind the scenes.', url: path, images: [{ url: `${imageRoot}/host-filming-wide.webp`, width: 2200, height: 1238, alt: 'Media Bar crew filming the host introduction for A&E' }] },

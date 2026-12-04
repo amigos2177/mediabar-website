@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 const BASE = 'https://www.mediabarproductions.com'
 const URL = `${BASE}/work/rbfcu-go-beyond-banking`
 const OG_IMAGE = 'https://i.ytimg.com/vi/cQHqvEHFx2M/maxresdefault.jpg'
-const TITLE = 'RBFCU Go Beyond Banking Case Study | Media Bar Productions'
+const TITLE = 'RBFCU Go Beyond Banking Case Study | San Antonio | Media Bar'
 const DESCRIPTION =
   'How Media Bar Productions produced and edited RBFCU’s five-spot “Go Beyond Banking” broadcast campaign across four Texas markets, earning 5M+ views.'
 const OG_SOCIAL_DESC =

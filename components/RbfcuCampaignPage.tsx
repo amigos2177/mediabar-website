@@ -13,7 +13,9 @@ type CampaignHighlight = { number: string; title: string; copy: string }
 export function campaignMetadata(campaign: Campaign, seoDescription?: string): Metadata {
   const description = seoDescription || campaign.deck
   return {
-    title: `${campaign.title} | Media Bar Productions`,
+    title: /san antonio/i.test(campaign.title)
+      ? `${campaign.title} | Media Bar Productions`
+      : `${campaign.title} | San Antonio | Media Bar Productions`,
     description,
     alternates: { canonical: campaign.href },
     openGraph: { title: campaign.title, description, url: campaign.href, type: 'website', images: [{ url: collectionFilms(campaign.key)[0].thumbnail, alt: campaign.title }] },

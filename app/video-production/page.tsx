@@ -9,7 +9,7 @@ import { videoProductionFaqs } from './content'
 import RbfcuCommercialGallery from '@/components/RbfcuCommercialGallery'
 
 export const metadata = buildMetadata({
-  title: 'Full-Service Video Production Services in Texas',
+  title: 'Full-Service Video Production San Antonio & Texas | Media Bar',
   description:
     'Explore full-service video production for corporate films, commercials, events, interviews, live streams, motion graphics, and post-production across Texas.',
   path: '/video-production',

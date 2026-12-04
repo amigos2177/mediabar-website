@@ -11,7 +11,7 @@ const path = '/work/upper-deck-video-production'
 const films = workProjects.find((project) => project.slug === 'fleer-brilliants-superman')!.selectedVideos!
 
 export const metadata: Metadata = {
-  title: 'Upper Deck Video Production Case Study | Media Bar',
+  title: 'Upper Deck Video Production Case Study | San Antonio | Media Bar',
   description: 'Ten years and more than 50 videos for Upper Deck: conference coverage, athlete autograph signings, and work on two national animated commercials aired on ESPN.',
   alternates: { canonical: path },
   openGraph: {

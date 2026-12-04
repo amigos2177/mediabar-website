@@ -11,7 +11,7 @@ const description =
   'Financial services video production in Texas for banks, credit unions, and wealth firms. Compliance-ready commercials, leadership films, and member stories.'
 
 export const metadata = buildMetadata({
-  title: 'Financial Services Video Production Texas | Media Bar',
+  title: 'Financial Services Video Production San Antonio & Texas | Media Bar',
   description,
   path,
   ogImage: '/images/rbfcu-bts-riverside.jpg',

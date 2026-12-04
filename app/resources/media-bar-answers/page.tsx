@@ -10,7 +10,7 @@ import { buildMetadata } from '@/lib/seo'
 import styles from './media-bar-answers.module.css'
 
 const path = '/resources/media-bar-answers'
-const title = 'Media Bar Answers Video Library'
+const title = 'Media Bar Answers | San Antonio Video Production Library'
 const description =
   'Short, practical video production answers from Ruben Garcia and Media Bar Productions for businesses planning video in San Antonio and across Texas.'
 

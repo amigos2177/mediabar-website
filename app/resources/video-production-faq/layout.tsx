@@ -6,7 +6,7 @@ import {
 } from '@/components/JsonLd'
 import { faqSchemaItems } from '@/data/video-production-faq'
 
-const title = 'Texas Video Production Planning FAQ | Media Bar'
+const title = 'San Antonio & Texas Video Production Planning FAQ | Media Bar'
 const description =
   'Educational guidance about video strategy, budget factors, planning, filming, editing, delivery, and Texas production logistics from Media Bar.'
 const path = '/resources/video-production-faq'

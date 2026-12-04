@@ -2,7 +2,7 @@ import { buildMetadata } from '@/lib/seo'
 import { FAQPageJsonLd, BreadcrumbJsonLd } from '@/components/JsonLd'
 
 export const metadata = buildMetadata({
-  title: 'Working With Media Bar | Pricing & Process FAQ',
+  title: 'San Antonio Video Production FAQ | Pricing & Process | Media Bar',
   description: 'Answers about hiring Media Bar Productions, including pricing, deposits, timelines, revisions, ownership, delivery, studio access, and project logistics.',
   path: '/faq',
 })

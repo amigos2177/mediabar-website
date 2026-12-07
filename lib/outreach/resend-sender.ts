@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { buildOutreachEmailHtml } from "./email-html";
 import { computeNextTouchAt, sortPlaybookSteps } from "./templates";
 import type { OutreachProspect, PlaybookStep } from "./types";
 
@@ -213,9 +214,10 @@ export async function sendOutreachEmail(
     }
   }
 
-  // 2. Plain-text send via Resend (no HTML wrapper or tracking pixels)
+  // 2. Send via Resend with clean personal body + Media Bar executive signature (HTML + plain-text fallback)
   const resend = new Resend(apiKey);
   const { from, replyTo } = getOutreachSenderConfig();
+  const html = buildOutreachEmailHtml(text);
   const now = new Date();
   const nowIso = now.toISOString();
 
@@ -228,6 +230,7 @@ export async function sendOutreachEmail(
       replyTo,
       to: toEmail,
       subject,
+      html,
       text,
       tags: [
         { name: "prospect_id", value: prospect.id },

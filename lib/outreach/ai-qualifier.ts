@@ -341,11 +341,12 @@ export async function rewriteOutreachEmailWithAi(
   const systemPrompt = `You write genuine, warm, human B2B outreach messages for Ruben Garcia, founder of Media Bar Productions in San Antonio, TX (commercial video production, brand films, project showcases, recruiting videos, and event/gala coverage).
 
 Style rules:
-- Sound like a real local San Antonio business owner writing a quick personal note to a neighbor — NEVER sound like a generic cold-email marketer or agency pitch.
-- No buzzwords ("synergy", "elevate", "skyrocket", "dominate", "unlock", "game-changer").
-- Short paragraphs (1–2 sentences each), plain text, easy to read on a phone.
+- Sound like a real local San Antonio business owner typing a short, normal email from his phone. NEVER sound like a cold-email marketer or AI.
+- NEVER use em dashes (—) or en dashes (–) anywhere. Use periods or commas instead.
+- No buzzwords or AI filler ("synergy", "elevate", "skyrocket", "dominate", "unlock", "game-changer", "high-impact", "impressive momentum", "flagship", "cluttering your inbox", "close the loop").
+- Short paragraphs (1-2 sentences each), plain text, direct and human.
 - Follow the user's custom instruction closely.
-- Keep the sign-off natural (e.g. "Best,\nRuben Garcia\nMedia Bar Productions | San Antonio, TX" or shorter if casual).
+- Keep the sign-off simple (e.g. "Best,\nRuben Garcia\nMedia Bar Productions" or "Thanks,\nRuben"). Never use "— Ruben".
 - Return ONLY valid JSON with keys: { "subject": "...", "body": "..." }.`;
 
   const userPayload = JSON.stringify({
@@ -482,5 +483,172 @@ Style rules:
 
   throw new Error(
     "No AI provider key found. Set GEMINI_API_KEY (or OPENAI_API_KEY) in Vercel Environment Variables and redeploy."
+  );
+}
+
+export interface ResearchCompanyResult {
+  triggerNote: string;
+  proofClient: string;
+  provider: "gemini" | "openai";
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const cleaned = (raw || "")
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function researchCompanyHookWithAi(input: {
+  company: string;
+  email?: string;
+  contactRole?: string;
+}): Promise<ResearchCompanyResult> {
+  const company = input.company.trim();
+  const domain =
+    input.email && input.email.includes("@")
+      ? input.email.split("@")[1]?.trim() || ""
+      : "";
+
+  const systemPrompt = `You help Ruben Garcia at Media Bar Productions (a San Antonio video production studio) write a short, natural, factual personalization note about a local organization.
+
+Rules:
+- Use real facts about the company (what they do in San Antonio, a recent project, new location, community work, annual event, or strong local reputation).
+- Return a crisp 6-14 word phrase that reads naturally right after "I saw " (lowercase start, no quotes, no trailing period, NO em dashes, NO hype words).
+  Good examples:
+  - "your commercial construction projects around San Antonio"
+  - "your new Stone Oak clinic and patient reviews"
+  - "your upcoming annual gala in San Antonio"
+- Also pick the single best local proof client from:
+  "MK Marlow" (construction/industrial/B2B)
+  "RBFCU" (corporate/financial/healthcare/regional brands)
+  "Alamo Heights School Foundation" (events/galas/nonprofits/education)
+  "ATMA Energy" (solar/home services/trades)
+  "Guadalupe Regional Medical Center" (medical/clinics/healthcare)
+- Return ONLY valid JSON: { "triggerNote": "...", "proofClient": "..." }.`;
+
+  const userPrompt = `Research this organization in or near San Antonio, TX and return the JSON:
+Company: ${company}${domain ? `\nEmail domain: ${domain}` : ""}${
+    input.contactRole ? `\nContact role: ${input.contactRole}` : ""
+  }`;
+
+  const geminiKey = getGeminiKey();
+  let lastError = "";
+
+  if (geminiKey) {
+    // First try Gemini with live Google Search grounding
+    for (const model of GEMINI_MODELS) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            geminiKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+              tools: [{ google_search: {} }],
+              generationConfig: { temperature: 0.2 },
+            }),
+            cache: "no-store",
+          }
+        );
+
+        const data = (await res.json().catch(() => ({}))) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+          error?: { message?: string };
+        };
+
+        if (!res.ok) {
+          lastError = data.error?.message || `Gemini (${model}) failed (${res.status})`;
+          continue;
+        }
+
+        const rawText = (data.candidates?.[0]?.content?.parts || [])
+          .map((p) => p.text || "")
+          .join("\n")
+          .trim();
+
+        const parsed = extractJsonObject(rawText);
+        if (parsed && typeof parsed.triggerNote === "string" && parsed.triggerNote.trim()) {
+          return {
+            triggerNote: parsed.triggerNote
+              .trim()
+              .replace(/[—–]/g, ",")
+              .replace(/\.$/, ""),
+            proofClient:
+              typeof parsed.proofClient === "string" && parsed.proofClient.trim()
+                ? parsed.proofClient.trim()
+                : "MK Marlow",
+            provider: "gemini",
+          };
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "Gemini search failed.";
+      }
+    }
+  }
+
+  if (getOpenAiKey()) {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getOpenAiKey()}`,
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        temperature: 0.3,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+      cache: "no-store",
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string };
+    };
+
+    if (res.ok) {
+      const parsed = extractJsonObject(data.choices?.[0]?.message?.content || "");
+      if (parsed && typeof parsed.triggerNote === "string" && parsed.triggerNote.trim()) {
+        return {
+          triggerNote: parsed.triggerNote
+            .trim()
+            .replace(/[—–]/g, ",")
+            .replace(/\.$/, ""),
+          proofClient:
+            typeof parsed.proofClient === "string" && parsed.proofClient.trim()
+              ? parsed.proofClient.trim()
+              : "MK Marlow",
+          provider: "openai",
+        };
+      }
+    }
+  }
+
+  throw new Error(
+    lastError ||
+      "Could not research company automatically. Make sure GEMINI_API_KEY is configured."
   );
 }

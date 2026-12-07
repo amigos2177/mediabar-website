@@ -10,6 +10,7 @@ import {
 } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
+  researchCompanyHookWithAi,
   rewriteOutreachEmailWithAi,
   type RewriteEmailInput,
 } from "@/lib/outreach/ai-qualifier";
@@ -575,6 +576,41 @@ export async function deletePlaybookAction(id: string): Promise<ActionResult> {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to delete playbook.",
+    };
+  }
+}
+
+export async function researchProspectNoteAction(input: {
+  company: string;
+  email?: string;
+  contactRole?: string;
+}): Promise<
+  ActionResult<{ triggerNote: string; proofClient: string; provider: string }>
+> {
+  try {
+    await requireAdminSession();
+    const company = input.company.trim();
+    if (!company) {
+      return {
+        ok: false,
+        error: "Enter a company name first so AI knows who to look up.",
+      };
+    }
+
+    const result = await researchCompanyHookWithAi({
+      company,
+      email: input.email,
+      contactRole: input.contactRole,
+    });
+
+    return { ok: true, data: result };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to research company with AI.",
     };
   }
 }

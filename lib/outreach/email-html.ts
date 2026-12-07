@@ -74,7 +74,7 @@ export function buildOutreachEmailHtml(bodyText: string): string {
               Ruben Garcia
             </p>
             <p style="margin:0 0 10px 0;font-size:12px;color:#555555;">
-              Founder &amp; Executive Producer &middot; Corporate Video Production
+              Founder &amp; Executive Producer &middot; Commercial &amp; Corporate Video Production
             </p>
             <div style="padding:8px 10px;background-color:#111111;border-left:3px solid #C9A84C;margin-bottom:10px;">
               <span style="font-size:11px;font-weight:700;letter-spacing:0.04em;color:#C9A84C;">

@@ -343,7 +343,7 @@ export function OutreachCommandCenter({
     const bypassDailyCap = Boolean(overrideCapByProspect[prospect.id]);
     if (
       !window.confirm(
-        `Send this plain-text email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}${
+        `Send this email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}${
           bypassDailyCap ? "\n\n(Daily cap override enabled)" : ""
         }`
       )
@@ -656,7 +656,7 @@ export function OutreachCommandCenter({
             />
           </div>
           <span style={{ fontSize: 11, color: "#9e9ea9" }}>
-            Plain-text · Auto follow-ups run Mon–Fri 8:30 AM CST
+            Branded signature · Auto follow-ups run Mon–Fri 8:30 AM CST
           </span>
         </div>
       </section>

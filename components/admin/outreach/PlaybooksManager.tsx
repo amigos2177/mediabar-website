@@ -193,7 +193,7 @@ export function PlaybooksManager({
         setError(res.error || "Failed to seed default playbook.");
         return;
       }
-      showToast('Seeded "Video + Google & AI Search Dominance" playbook!');
+      showToast('Seeded "Commercial & Brand Video — San Antonio" playbook!');
       router.refresh();
     });
   }
@@ -398,7 +398,7 @@ export function PlaybooksManager({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Video + Google & AI Search Dominance"
+                  placeholder="e.g. Commercial & Brand Video — San Antonio"
                   className="outreach-input"
                 />
               </div>

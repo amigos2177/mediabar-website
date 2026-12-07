@@ -39,6 +39,16 @@ export type ReplyTag =
   | "send_info"
   | "referral";
 
+export type DeliveryStatus =
+  | "queued"
+  | "sent"
+  | "delivered"
+  | "opened"
+  | "clicked"
+  | "bounced"
+  | "complained"
+  | "failed";
+
 export interface OutreachLog {
   id: string;
   prospect_id: string;
@@ -47,6 +57,13 @@ export interface OutreachLog {
   rendered_subject: string;
   rendered_body: string;
   sent_at: string;
+  resend_email_id?: string | null;
+  delivery_status?: DeliveryStatus | null;
+  delivered_at?: string | null;
+  opened_at?: string | null;
+  clicked_at?: string | null;
+  bounced_at?: string | null;
+  error_message?: string | null;
 }
 
 export interface OutreachProspect {
@@ -65,6 +82,10 @@ export interface OutreachProspect {
   next_touch_at: string;
   notes: string;
   created_at: string;
+  auto_follow_up?: boolean;
+  last_sent_at?: string | null;
+  last_resend_email_id?: string | null;
+  unsubscribed_at?: string | null;
   logs?: OutreachLog[];
 }
 
@@ -75,6 +96,8 @@ export interface OutreachKpis {
   softNoCount: number;
   bookedCount: number;
   totalProspects: number;
+  sentTodayCount: number;
+  dailySendCap: number;
 }
 
 export type LeadRunStatus = "running" | "succeeded" | "imported" | "failed";

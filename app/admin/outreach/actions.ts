@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { Resend } from "resend";
 import {
   clearAdminSessionCookie,
   createAdminSessionCookie,
@@ -14,7 +13,7 @@ import {
   rewriteOutreachEmailWithAi,
   type RewriteEmailInput,
 } from "@/lib/outreach/ai-qualifier";
-import { buildOutreachEmailHtml } from "@/lib/outreach/email-html";
+import { sendOutreachEmail } from "@/lib/outreach/resend-sender";
 import {
   computeNextTouchAt,
   DEFAULT_SA_COMMERCIAL_PLAYBOOK,
@@ -309,6 +308,10 @@ export async function logReplyPivotAction(
       reply_tag: input.replyTag,
     };
 
+    if (input.status !== "active") {
+      updatePayload.auto_follow_up = false;
+    }
+
     if (input.notes !== undefined) {
       updatePayload.notes = input.notes.trim();
     }
@@ -349,6 +352,9 @@ export async function updateProspectStatusAction(input: {
     const supabase = getSupabaseAdmin();
 
     const payload: Record<string, unknown> = { status: input.status };
+    if (input.status !== "active") {
+      payload.auto_follow_up = false;
+    }
     if (input.nextTouchAt) {
       payload.next_touch_at = input.nextTouchAt;
     }
@@ -601,74 +607,227 @@ export async function rewriteTouchWithAiAction(
   }
 }
 
-function getOutreachSender() {
-  const raw = (
-    process.env.MEDIABAR_OUTREACH_FROM || "hello@mediabarproductions.com"
-  ).trim();
-  const from = raw.includes("<") ? raw : `Ruben Garcia <${raw}>`;
-  const replyTo = (
-    process.env.MEDIABAR_OUTREACH_REPLY_TO ||
-    (raw.includes("<") ? raw.match(/<([^>]+)>/)?.[1] : raw) ||
-    "hello@mediabarproductions.com"
-  ).trim();
-  return { from, replyTo };
+export async function toggleAutoFollowUpAction(input: {
+  prospectId: string;
+  autoFollowUp: boolean;
+}): Promise<ActionResult<{ autoFollowUp: boolean }>> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    if (input.autoFollowUp) {
+      const { data: prospect, error: fetchErr } = await supabase
+        .from("outreach_prospects")
+        .select("status, unsubscribed_at, email")
+        .eq("id", input.prospectId)
+        .single();
+
+      if (fetchErr || !prospect) {
+        return {
+          ok: false,
+          error: fetchErr?.message || "Prospect not found.",
+        };
+      }
+      if (prospect.status !== "active") {
+        return {
+          ok: false,
+          error: `Auto follow-up can only be enabled on active prospects (currently "${prospect.status}").`,
+        };
+      }
+      if (prospect.unsubscribed_at) {
+        return {
+          ok: false,
+          error: "Cannot enable auto follow-up on an unsubscribed prospect.",
+        };
+      }
+      if (!prospect.email || !String(prospect.email).includes("@")) {
+        return {
+          ok: false,
+          error: "Prospect needs a valid email address for auto follow-up.",
+        };
+      }
+    }
+
+    const { error } = await supabase
+      .from("outreach_prospects")
+      .update({ auto_follow_up: input.autoFollowUp })
+      .eq("id", input.prospectId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidateOutreach();
+    return { ok: true, data: { autoFollowUp: input.autoFollowUp } };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to toggle auto follow-up.",
+    };
+  }
+}
+
+export async function updateProspectPlaybookAction(input: {
+  prospectId: string;
+  playbookId: string | null;
+}): Promise<ActionResult> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { error } = await supabase
+      .from("outreach_prospects")
+      .update({ playbook_id: input.playbookId || null })
+      .eq("id", input.prospectId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidateOutreach();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update prospect playbook.",
+    };
+  }
+}
+
+export async function markProspectRepliedAction(
+  prospectId: string
+): Promise<ActionResult> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { error } = await supabase
+      .from("outreach_prospects")
+      .update({
+        status: "replied",
+        auto_follow_up: false,
+      })
+      .eq("id", prospectId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidateOutreach();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Failed to mark prospect replied.",
+    };
+  }
+}
+
+export async function pauseProspectAction(
+  prospectId: string
+): Promise<ActionResult> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { error } = await supabase
+      .from("outreach_prospects")
+      .update({
+        status: "closed",
+        auto_follow_up: false,
+      })
+      .eq("id", prospectId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidateOutreach();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Failed to pause/close prospect.",
+    };
+  }
 }
 
 export async function sendEmailAndMarkTouchAction(input: {
   prospectId: string;
-  toEmail: string;
+  toEmail?: string;
   stepNumber: number;
   channel: string;
   renderedSubject: string;
   renderedBody: string;
-}): Promise<ActionResult<{ completedCadence: boolean; nextStep: number }>> {
+  bypassDailyCap?: boolean;
+}): Promise<
+  ActionResult<{
+    completedCadence: boolean;
+    nextStep: number;
+    resendEmailId?: string;
+    sentTodayCount?: number;
+  }>
+> {
   try {
     await requireAdminSession();
+    const supabase = getSupabaseAdmin();
 
-    const apiKey = (process.env.RESEND_API_KEY || "").trim();
-    if (!apiKey) {
+    const { data: prospect, error: prospectErr } = await supabase
+      .from("outreach_prospects")
+      .select("id, playbook_id, email, status, unsubscribed_at, current_step")
+      .eq("id", input.prospectId)
+      .single();
+
+    if (prospectErr || !prospect) {
       return {
         ok: false,
-        error: "RESEND_API_KEY is not configured in Vercel Environment Variables.",
+        error: prospectErr?.message || "Prospect not found.",
       };
     }
 
-    const to = input.toEmail.trim().toLowerCase();
-    if (!to || !to.includes("@")) {
-      return { ok: false, error: "Prospect does not have a valid email address." };
-    }
-
-    const subject = input.renderedSubject.trim();
-    const text = input.renderedBody.trim();
-    if (!subject || !text) {
-      return { ok: false, error: "Subject and email body cannot be empty." };
-    }
-
-    const resend = new Resend(apiKey);
-    const { from, replyTo } = getOutreachSender();
-    const html = buildOutreachEmailHtml(text);
-
-    const { error: sendError } = await resend.emails.send({
-      from,
-      to,
-      replyTo,
-      subject,
-      html,
-      text,
-    });
-
-    if (sendError) {
-      return { ok: false, error: sendError.message };
-    }
-
-    // Email sent successfully — now log in outreach_logs and advance cadence
-    return await markTouchSentAction({
-      prospectId: input.prospectId,
+    const result = await sendOutreachEmail({
+      supabase,
+      prospect: {
+        id: prospect.id,
+        playbook_id: prospect.playbook_id,
+        email: (input.toEmail || prospect.email || "").trim(),
+        status: prospect.status,
+        unsubscribed_at: prospect.unsubscribed_at,
+        current_step: prospect.current_step,
+      },
       stepNumber: input.stepNumber,
       channel: input.channel,
-      renderedSubject: subject,
-      renderedBody: text,
+      renderedSubject: input.renderedSubject,
+      renderedBody: input.renderedBody,
+      bypassDailyCap: Boolean(input.bypassDailyCap),
     });
+
+    revalidateOutreach();
+
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error || "Failed to send email.",
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        completedCadence: Boolean(result.completedCadence),
+        nextStep: result.nextStep ?? input.stepNumber,
+        resendEmailId: result.resendEmailId,
+        sentTodayCount: result.sentTodayCount,
+      },
+    };
   } catch (err) {
     return {
       ok: false,

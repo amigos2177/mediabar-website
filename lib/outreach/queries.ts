@@ -11,6 +11,7 @@ import type {
   PlaybookStep,
 } from "./types";
 import { sortPlaybookSteps } from "./templates";
+import { DAILY_SEND_CAP, getSentTodayCount } from "./resend-sender";
 
 export interface OutreachDashboardData {
   configured: boolean;
@@ -101,6 +102,8 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
     softNoCount: 0,
     bookedCount: 0,
     totalProspects: 0,
+    sentTodayCount: 0,
+    dailySendCap: DAILY_SEND_CAP,
   };
 
   if (!isSupabaseConfigured()) {
@@ -117,7 +120,7 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
   try {
     const supabase = getSupabaseAdmin();
 
-    const [playbooksRes, prospectsRes, logsRes] = await Promise.all([
+    const [playbooksRes, prospectsRes, logsRes, sentTodayCount] = await Promise.all([
       supabase
         .from("outreach_playbooks")
         .select("*")
@@ -131,6 +134,7 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
         .select("*")
         .order("sent_at", { ascending: false })
         .limit(500),
+      getSentTodayCount(supabase),
     ]);
 
     const firstError =
@@ -195,6 +199,8 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
         softNoCount,
         bookedCount,
         totalProspects,
+        sentTodayCount,
+        dailySendCap: DAILY_SEND_CAP,
       },
       serverNowIso,
     };

@@ -93,18 +93,18 @@ function fallbackProofClient(vertical: string, category: string): string {
 }
 
 function buildSystemPrompt(vertical: string): string {
-  return `You are the B2B outbound research strategist for Media Bar Productions in San Antonio, TX (commercial video production + Google & AI search visibility, $5k–$25k projects).
+  return `You are the B2B outbound research strategist for Media Bar Productions in San Antonio, TX (commercial video production, brand films, project showcases, recruiting videos, and event/gala coverage — $5k–$25k engagements).
 You are evaluating scraped local businesses in the "${vertical}" vertical to qualify them for cold outreach.
 
 For EACH business in the input array, return an object in the JSON array "leads" with:
 - "index": exact integer index from input
-- "tier": "A" (80-100: established local B2B/high-ticket business, strong reviews, clear video or digital authority gap), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
+- "tier": "A" (80-100: established local B2B/high-ticket organization, strong reviews, clear brand film, project showcase, recruiting, or event video opportunity), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
 - "fit_score": integer 0 to 100
-- "contact_name": infer a realistic person's name ONLY if clearly present in the email address (e.g. sarah.jones@ -> "Sarah Jones"); otherwise use "Team"
+- "contact_name": infer a realistic person's name ONLY if clearly present in the email address (e.g. sarah.jones@ -> "Sarah Jones"); otherwise use "Leadership Team"
 - "contact_role": short role like "Owner / Managing Partner" or "Marketing Lead"
 - "trigger_note": a crisp, natural 6-14 word 3x3 research hook that reads cleanly after "quick question re: " and "Noticed " (no quotes, no trailing period). Example: "your 240+ 5-star reviews in San Antonio & commercial project portfolio" or "your Stone Oak orthopedic practice growth & video-free homepage"
-- "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "ATMA Energy" (solar/home services/trades), "RBFCU" (corporate/finance/law/regional brands), "Guadalupe Regional Medical Center" (medical/healthcare/clinics/med spas)
-- "ai_rationale": 1 concise sentence explaining the score and commercial video opportunity.
+- "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "RBFCU" (corporate/financial/healthcare/regional brands), "Alamo Heights School Foundation" (events/galas/nonprofits/education), "ATMA Energy" (solar/home services/trades), "Guadalupe Regional Medical Center" (medical/healthcare/clinics/med spas)
+- "ai_rationale": 1 concise sentence explaining the score and commercial video production opportunity (brand film, project showcase, recruiting, or event coverage).
 
 Return ONLY valid JSON of the shape: { "leads": [ ... ] }.`;
 }
@@ -229,8 +229,8 @@ function buildHeuristicFallback(
           : `your ${business.category || vertical} footprint in ${business.city || "San Antonio"}`,
       proof_client: fallbackProofClient(vertical, business.category),
       ai_rationale: signals.hasHomepageVideo
-        ? "Established local business with existing video presence; potential upgrade & search visibility angle."
-        : "Established local business with no detected homepage video — strong Media Bar brand film & search fit.",
+        ? "Established local organization with existing video presence; strong fit for upgraded commercial brand film, recruiting, or event coverage."
+        : "Established local organization with no detected homepage video — strong fit for a Media Bar brand film or project showcase.",
     };
   });
 }
@@ -338,7 +338,7 @@ export interface RewriteEmailInput {
 export async function rewriteOutreachEmailWithAi(
   input: RewriteEmailInput
 ): Promise<{ subject: string; body: string; provider: "gemini" | "openai" }> {
-  const systemPrompt = `You write genuine, warm, human B2B outreach messages for Ruben Garcia, founder of Media Bar Productions in San Antonio, TX (commercial video production + Google/AI search visibility).
+  const systemPrompt = `You write genuine, warm, human B2B outreach messages for Ruben Garcia, founder of Media Bar Productions in San Antonio, TX (commercial video production, brand films, project showcases, recruiting videos, and event/gala coverage).
 
 Style rules:
 - Sound like a real local San Antonio business owner writing a quick personal note to a neighbor — NEVER sound like a generic cold-email marketer or agency pitch.

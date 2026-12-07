@@ -6,10 +6,14 @@ import Link from "next/link";
 import {
   createProspectAction,
   deleteProspectAction,
+  markProspectRepliedAction,
   markTouchSentAction,
+  pauseProspectAction,
   rewriteTouchWithAiAction,
   seedDefaultPlaybookAction,
   sendEmailAndMarkTouchAction,
+  toggleAutoFollowUpAction,
+  updateProspectPlaybookAction,
   updateProspectStatusAction,
 } from "@/app/admin/outreach/actions";
 import {
@@ -19,6 +23,7 @@ import {
   sortPlaybookSteps,
 } from "@/lib/outreach/templates";
 import type {
+  DeliveryStatus,
   OutreachKpis,
   OutreachPlaybook,
   OutreachProspect,
@@ -45,6 +50,33 @@ function formatShortDate(iso: string): string {
     day: "numeric",
     year: "numeric",
   });
+}
+
+function getDeliveryBadgeMeta(status?: DeliveryStatus | null): {
+  label: string;
+  className: string;
+} | null {
+  if (!status) return null;
+  switch (status) {
+    case "queued":
+      return { label: "Queued", className: "outreach-badge" };
+    case "sent":
+      return { label: "Sent", className: "outreach-badge" };
+    case "delivered":
+      return { label: "Delivered", className: "outreach-badge outreach-badge-blue" };
+    case "opened":
+      return { label: "Opened", className: "outreach-badge outreach-badge-gold" };
+    case "clicked":
+      return { label: "Clicked", className: "outreach-badge outreach-badge-green" };
+    case "bounced":
+      return { label: "Bounced", className: "outreach-badge outreach-badge-red" };
+    case "complained":
+      return { label: "Complained", className: "outreach-badge outreach-badge-red" };
+    case "failed":
+      return { label: "Failed", className: "outreach-badge outreach-badge-red" };
+    default:
+      return null;
+  }
 }
 
 function getStepForProspect(
@@ -102,6 +134,9 @@ export function OutreachCommandCenter({
   const [aiPrompts, setAiPrompts] = useState<Record<string, string>>({});
   const [aiWritingKey, setAiWritingKey] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [overrideCapByProspect, setOverrideCapByProspect] = useState<
+    Record<string, boolean>
+  >({});
 
   // Reply / Soft-No Drawer state
   const [drawerProspect, setDrawerProspect] = useState<OutreachProspect | null>(
@@ -174,7 +209,7 @@ export function OutreachCommandCenter({
         showToast(res.error || "Failed to seed playbook.");
         return;
       }
-      showToast('Seeded "Video + Google & AI Search Dominance" playbook!');
+      showToast('Seeded "Commercial & Brand Video — San Antonio" playbook!');
       router.refresh();
     });
   }
@@ -273,9 +308,12 @@ export function OutreachCommandCenter({
     renderedSubject: string,
     renderedBody: string
   ) {
+    const bypassDailyCap = Boolean(overrideCapByProspect[prospect.id]);
     if (
       !window.confirm(
-        `Send this email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}`
+        `Send this plain-text email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}${
+          bypassDailyCap ? "\n\n(Daily cap override enabled)" : ""
+        }`
       )
     ) {
       return;
@@ -289,6 +327,7 @@ export function OutreachCommandCenter({
         channel: step.channel,
         renderedSubject,
         renderedBody,
+        bypassDailyCap,
       });
       setSendingEmailId(null);
 
@@ -297,6 +336,7 @@ export function OutreachCommandCenter({
         return;
       }
 
+      setOverrideCapByProspect((prev) => ({ ...prev, [prospect.id]: false }));
       setExpandedId(null);
       if (res.data?.completedCadence) {
         showToast(
@@ -307,6 +347,91 @@ export function OutreachCommandCenter({
           `Email sent to ${prospect.email} — logged & advanced to Step ${res.data?.nextStep}!`
         );
       }
+      router.refresh();
+    });
+  }
+
+  function handleToggleAutoFollowUp(prospect: OutreachProspect) {
+    const nextVal = !prospect.auto_follow_up;
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await toggleAutoFollowUpAction({
+        prospectId: prospect.id,
+        autoFollowUp: nextVal,
+      });
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to update auto follow-up.");
+        return;
+      }
+      showToast(
+        `${prospect.company}: Auto follow-up ${nextVal ? "enabled" : "disabled"}.`
+      );
+      router.refresh();
+    });
+  }
+
+  function handleSwitchPlaybook(
+    prospect: OutreachProspect,
+    newPlaybookId: string
+  ) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await updateProspectPlaybookAction({
+        prospectId: prospect.id,
+        playbookId: newPlaybookId || null,
+      });
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to switch playbook.");
+        return;
+      }
+      // Clear cached draft overrides for this prospect/step so new playbook merges cleanly
+      const overrideKey = `${prospect.id}:${prospect.current_step}`;
+      setSubjectOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      setBodyOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      const pbName = playbookMap.get(newPlaybookId)?.name || "selected playbook";
+      showToast(`Switched ${prospect.company} to "${pbName}".`);
+      router.refresh();
+    });
+  }
+
+  function handleMarkReplied(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await markProspectRepliedAction(prospect.id);
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to mark replied.");
+        return;
+      }
+      showToast(
+        `${prospect.company} marked Replied (auto follow-up turned off).`
+      );
+      router.refresh();
+    });
+  }
+
+  function handlePauseClose(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await pauseProspectAction(prospect.id);
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to pause/close prospect.");
+        return;
+      }
+      showToast(
+        `${prospect.company} paused & closed (auto follow-up turned off).`
+      );
       router.refresh();
     });
   }
@@ -438,7 +563,7 @@ export function OutreachCommandCenter({
         >
           <span>
             No outreach playbooks found yet. Seed the default 5-touch{" "}
-            <strong>Video + Google &amp; AI Search Dominance</strong> playbook
+            <strong>Commercial &amp; Brand Video — San Antonio</strong> playbook
             to start queueing prospects.
           </span>
           <button
@@ -453,6 +578,56 @@ export function OutreachCommandCenter({
           </button>
         </div>
       )}
+
+      {/* Daily Send Cap Meter */}
+      <section className="outreach-cap-bar" aria-label="Daily Send Cap">
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span className="outreach-eyebrow" style={{ margin: 0 }}>
+            Resend Daily Guardrail
+          </span>
+          <strong style={{ fontSize: 14, color: "#ffffff" }}>
+            Sent Today: {kpis.sentTodayCount} / {kpis.dailySendCap} (CST)
+          </strong>
+          <span
+            className={`outreach-badge ${
+              kpis.sentTodayCount >= kpis.dailySendCap
+                ? "outreach-badge-red"
+                : kpis.sentTodayCount >= Math.floor(kpis.dailySendCap * 0.8)
+                ? "outreach-badge-gold"
+                : "outreach-badge-green"
+            }`}
+          >
+            {kpis.sentTodayCount >= kpis.dailySendCap
+              ? "Cap Reached"
+              : `${kpis.dailySendCap - kpis.sentTodayCount} remaining`}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className="outreach-cap-track" aria-hidden="true">
+            <div
+              className="outreach-cap-fill"
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.round(
+                    (kpis.sentTodayCount / Math.max(1, kpis.dailySendCap)) * 100
+                  )
+                )}%`,
+                background:
+                  kpis.sentTodayCount >= kpis.dailySendCap
+                    ? "#ef4444"
+                    : kpis.sentTodayCount >= Math.floor(kpis.dailySendCap * 0.8)
+                    ? "#d6b65c"
+                    : "#22c55e",
+              }}
+            />
+          </div>
+          <span style={{ fontSize: 11, color: "#9e9ea9" }}>
+            Plain-text · Auto follow-ups run Mon–Fri 8:30 AM CST
+          </span>
+        </div>
+      </section>
 
       {/* 1. Top KPI Bar */}
       <section className="outreach-kpi-grid" aria-label="Outreach KPIs">
@@ -784,6 +959,14 @@ export function OutreachCommandCenter({
               const renderedSubject =
                 subjectOverrides[overrideKey] ?? defaultSubject;
               const renderedBody = bodyOverrides[overrideKey] ?? defaultBody;
+              const latestLog = prospect.logs?.[0] ?? null;
+              const deliveryBadge = getDeliveryBadgeMeta(
+                latestLog?.delivery_status
+              );
+              const isUnsubscribed = Boolean(prospect.unsubscribed_at);
+              const canAutoFollowUp =
+                prospect.status === "active" && !isUnsubscribed;
+              const atDailyCap = kpis.sentTodayCount >= kpis.dailySendCap;
 
               return (
                 <div
@@ -842,6 +1025,16 @@ export function OutreachCommandCenter({
                         {prospect.status === "closed" && (
                           <span className="outreach-badge">Closed</span>
                         )}
+                        {isUnsubscribed && (
+                          <span className="outreach-badge outreach-badge-red">
+                            Unsubscribed
+                          </span>
+                        )}
+                        {deliveryBadge && (
+                          <span className={deliveryBadge.className}>
+                            {deliveryBadge.label}
+                          </span>
+                        )}
                         {prospect.reply_tag && (
                           <span className="outreach-badge">
                             Tag: {prospect.reply_tag.replace(/_/g, " ")}
@@ -881,9 +1074,66 @@ export function OutreachCommandCenter({
                     </div>
 
                     <div
-                      style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
                       onClick={(e) => e.stopPropagation()}
                     >
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(prospect.auto_follow_up)}
+                        disabled={isBusy || isPending || !canAutoFollowUp}
+                        onClick={() => handleToggleAutoFollowUp(prospect)}
+                        title={
+                          canAutoFollowUp
+                            ? "Toggle automated weekday follow-up emails"
+                            : "Only available on active, subscribed prospects"
+                        }
+                        className={`outreach-toggle-label ${
+                          !canAutoFollowUp ? "outreach-toggle-label-disabled" : ""
+                        }`}
+                      >
+                        <span
+                          className={`outreach-toggle-switch ${
+                            prospect.auto_follow_up
+                              ? "outreach-toggle-switch-on"
+                              : ""
+                          }`}
+                        >
+                          <span className="outreach-toggle-knob" />
+                        </span>
+                        <span>Auto Follow-Up</span>
+                      </button>
+
+                      {prospect.status === "active" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy || isPending}
+                            onClick={() => handleMarkReplied(prospect)}
+                            className="outreach-btn outreach-btn-sm"
+                            style={{
+                              borderColor: "rgba(74, 222, 128, 0.35)",
+                              color: "#86efac",
+                            }}
+                          >
+                            Mark Replied
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || isPending}
+                            onClick={() => handlePauseClose(prospect)}
+                            className="outreach-btn outreach-btn-sm"
+                          >
+                            Pause / Close
+                          </button>
+                        </>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
@@ -915,12 +1165,48 @@ export function OutreachCommandCenter({
                           marginBottom: 12,
                         }}
                       >
-                        <div style={{ fontSize: 12, color: "#999999" }}>
-                          Playbook:{" "}
-                          <strong style={{ color: "#f5f5f5" }}>
-                            {playbook?.name || "Unassigned"}
-                          </strong>
-                          {step ? ` · ${step.label} (Day ${step.day_offset})` : ""}
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: 10,
+                            fontSize: 12,
+                            color: "#999999",
+                          }}
+                        >
+                          <label
+                            htmlFor={`pb-switch-${prospect.id}`}
+                            style={{ color: "#999999", fontWeight: 600 }}
+                          >
+                            Playbook:
+                          </label>
+                          <select
+                            id={`pb-switch-${prospect.id}`}
+                            value={prospect.playbook_id || playbooks[0]?.id || ""}
+                            disabled={isBusy || isPending || playbooks.length === 0}
+                            onChange={(e) =>
+                              handleSwitchPlaybook(prospect, e.target.value)
+                            }
+                            className="outreach-select"
+                            style={{
+                              width: "auto",
+                              minWidth: 240,
+                              padding: "5px 10px",
+                              fontSize: 12,
+                            }}
+                          >
+                            {playbooks.map((pb) => (
+                              <option key={pb.id} value={pb.id}>
+                                {pb.name} ({pb.steps.length} steps)
+                              </option>
+                            ))}
+                          </select>
+                          {step && (
+                            <span>
+                              {step.label} (Day {step.day_offset})
+                            </span>
+                          )}
                           {prospect.linkedin_url && (
                             <>
                               {" · "}
@@ -1004,28 +1290,63 @@ export function OutreachCommandCenter({
                                   Copy Body
                                 </button>
                                 {prospect.status === "active" &&
+                                  !isUnsubscribed &&
                                   step.channel.startsWith("email") && (
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        sendingEmailId === prospect.id ||
-                                        isBusy ||
-                                        isPending
-                                      }
-                                      onClick={() =>
-                                        handleSendEmailNow(
-                                          prospect,
-                                          step,
-                                          renderedSubject,
-                                          renderedBody
-                                        )
-                                      }
-                                      className="outreach-btn outreach-btn-primary outreach-btn-sm"
-                                    >
-                                      {sendingEmailId === prospect.id
-                                        ? "Sending..."
-                                        : "Send Email & Mark Sent"}
-                                    </button>
+                                    <>
+                                      {atDailyCap && (
+                                        <label
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 5,
+                                            fontSize: 11,
+                                            color: "#fca5a5",
+                                            padding: "0 6px",
+                                            cursor: "pointer",
+                                          }}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(
+                                              overrideCapByProspect[prospect.id]
+                                            )}
+                                            onChange={(e) =>
+                                              setOverrideCapByProspect(
+                                                (prev) => ({
+                                                  ...prev,
+                                                  [prospect.id]:
+                                                    e.target.checked,
+                                                })
+                                              )
+                                            }
+                                          />
+                                          Override 15/day cap
+                                        </label>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          sendingEmailId === prospect.id ||
+                                          isBusy ||
+                                          isPending ||
+                                          (atDailyCap &&
+                                            !overrideCapByProspect[prospect.id])
+                                        }
+                                        onClick={() =>
+                                          handleSendEmailNow(
+                                            prospect,
+                                            step,
+                                            renderedSubject,
+                                            renderedBody
+                                          )
+                                        }
+                                        className="outreach-btn outreach-btn-primary outreach-btn-sm"
+                                      >
+                                        {sendingEmailId === prospect.id
+                                          ? "Sending..."
+                                          : "Send via Resend"}
+                                      </button>
+                                    </>
                                   )}
                                 {prospect.status === "active" && (
                                   <button
@@ -1271,34 +1592,50 @@ export function OutreachCommandCenter({
                               gap: 6,
                             }}
                           >
-                            {prospect.logs.map((log) => (
-                              <div
-                                key={log.id}
-                                style={{
-                                  padding: "8px 10px",
-                                  background: "#0a0a0a",
-                                  border: "1px solid #222222",
-                                  fontSize: 12,
-                                  display: "flex",
-                                  flexWrap: "wrap",
-                                  justifyContent: "space-between",
-                                  gap: 8,
-                                }}
-                              >
-                                <span>
-                                  <strong style={{ color: "#c9a84c" }}>
-                                    Step {log.step_number}
-                                  </strong>{" "}
-                                  ({formatChannelLabel(log.channel)}) —{" "}
-                                  <span className="outreach-mono">
-                                    {log.rendered_subject || "Direct message"}
+                            {prospect.logs.map((log) => {
+                              const logBadge = getDeliveryBadgeMeta(
+                                log.delivery_status
+                              );
+                              return (
+                                <div
+                                  key={log.id}
+                                  style={{
+                                    padding: "8px 10px",
+                                    background: "#0a0a0a",
+                                    border: "1px solid #222222",
+                                    fontSize: 12,
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: 8,
+                                  }}
+                                >
+                                  <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                                    <strong style={{ color: "#c9a84c" }}>
+                                      Step {log.step_number}
+                                    </strong>
+                                    <span>({formatChannelLabel(log.channel)}) —</span>
+                                    <span className="outreach-mono">
+                                      {log.rendered_subject || "Direct message"}
+                                    </span>
+                                    {logBadge && (
+                                      <span className={logBadge.className}>
+                                        {logBadge.label}
+                                      </span>
+                                    )}
+                                    {log.error_message && (
+                                      <span style={{ color: "#fca5a5" }}>
+                                        · {log.error_message}
+                                      </span>
+                                    )}
                                   </span>
-                                </span>
-                                <span style={{ color: "#777777" }}>
-                                  {formatShortDate(log.sent_at)}
-                                </span>
-                              </div>
-                            ))}
+                                  <span style={{ color: "#777777" }}>
+                                    {formatShortDate(log.sent_at)}
+                                  </span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}

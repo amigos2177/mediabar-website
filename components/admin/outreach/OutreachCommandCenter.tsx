@@ -9,6 +9,7 @@ import {
   markProspectRepliedAction,
   markTouchSentAction,
   pauseProspectAction,
+  researchProspectNoteAction,
   rewriteTouchWithAiAction,
   seedDefaultPlaybookAction,
   sendEmailAndMarkTouchAction,
@@ -133,6 +134,7 @@ export function OutreachCommandCenter({
   );
   const [aiPrompts, setAiPrompts] = useState<Record<string, string>>({});
   const [aiWritingKey, setAiWritingKey] = useState<string | null>(null);
+  const [researchingNote, setResearchingNote] = useState(false);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [overrideCapByProspect, setOverrideCapByProspect] = useState<
     Record<string, boolean>
@@ -211,6 +213,36 @@ export function OutreachCommandCenter({
       }
       showToast('Seeded "Commercial & Brand Video — San Antonio" playbook!');
       router.refresh();
+    });
+  }
+
+  function handleResearchNoteWithAi() {
+    if (!company.trim()) {
+      setFormError("Enter a company name first so AI knows who to look up.");
+      return;
+    }
+    setFormError(null);
+    setResearchingNote(true);
+    startTransition(async () => {
+      const res = await researchProspectNoteAction({
+        company,
+        email,
+        contactRole,
+      });
+      setResearchingNote(false);
+      if (!res.ok || !res.data) {
+        setFormError(res.error || "Could not research company automatically.");
+        return;
+      }
+      setTriggerNote(res.data.triggerNote);
+      if (
+        (PROOF_CLIENT_PRESETS as readonly string[]).includes(
+          res.data.proofClient
+        )
+      ) {
+        setProofClientPreset(res.data.proofClient);
+      }
+      showToast("Found a personalization note with AI!");
     });
   }
 
@@ -671,11 +703,11 @@ export function OutreachCommandCenter({
         </div>
       </section>
 
-      {/* 2. Quick-Add Prospect Form (3x3 Research Entry) */}
+      {/* 2. Quick-Add Prospect Form */}
       <section className="outreach-panel" aria-label="Quick-Add Prospect">
         <div className="outreach-panel-header">
           <div>
-            <p className="outreach-eyebrow">3x3 Research Entry</p>
+            <p className="outreach-eyebrow">Add a Prospect</p>
             <h2 className="outreach-section-title">Quick-Add Prospect</h2>
           </div>
           <Link
@@ -763,15 +795,32 @@ export function OutreachCommandCenter({
             </div>
 
             <div className="outreach-field outreach-field-span-2">
-              <label className="outreach-label" htmlFor="qa-trigger">
-                3x3 Trigger Note *
-              </label>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <label className="outreach-label" htmlFor="qa-trigger">
+                  Personalization Note (Optional)
+                </label>
+                <button
+                  type="button"
+                  disabled={researchingNote || isPending || !company.trim()}
+                  onClick={handleResearchNoteWithAi}
+                  className="outreach-btn outreach-btn-gold outreach-btn-sm"
+                  style={{ padding: "3px 9px", fontSize: 11 }}
+                >
+                  {researchingNote ? "Searching..." : "Find with AI"}
+                </button>
+              </div>
               <input
                 id="qa-trigger"
-                required
                 value={triggerNote}
                 onChange={(e) => setTriggerNote(e.target.value)}
-                placeholder="e.g. your new Loop 1604 clinic opening & 280+ 5-star reviews"
+                placeholder="Optional: e.g. your new Boerne location, recent project, or upcoming gala"
                 className="outreach-input"
               />
             </div>
@@ -1068,7 +1117,7 @@ export function OutreachCommandCenter({
                             marginTop: 3,
                           }}
                         >
-                          3x3 Hook: {prospect.trigger_note}
+                          Note: {prospect.trigger_note}
                         </p>
                       )}
                     </div>
@@ -1412,22 +1461,22 @@ export function OutreachCommandCenter({
                                     {
                                       label: "Warm & Less Salesy",
                                       prompt:
-                                        "Rewrite this to sound genuinely warm, neighborly, and zero-salesy. Just a friendly San Antonio business owner saying hi, complimenting their work, and offering to share a quick video idea if they ever want one.",
+                                        "Rewrite this to sound genuinely warm, neighborly, and zero-salesy. No em dashes. Just a friendly San Antonio business owner saying hi and offering to share a quick video idea if they ever want one.",
                                     },
                                     {
                                       label: "Short & Casual (3 Lines)",
                                       prompt:
-                                        "Make this ultra-short (3 sentences max), casual, conversational, and low-pressure. No marketing jargon at all.",
+                                        "Make this ultra-short (3 sentences max), casual, conversational, and low-pressure. No em dashes and no marketing jargon at all.",
                                     },
                                     {
                                       label: "Soft Local Intro",
                                       prompt:
-                                        "Write a soft local introduction from Ruben at Media Bar Productions in San Antonio. Mention we admire their local reputation and would love to be on their radar whenever they next update their brand video.",
+                                        "Write a soft local introduction from Ruben at Media Bar Productions in San Antonio. No em dashes. Keep it simple and mention we would love to be on their radar whenever they next need video.",
                                     },
                                     {
                                       label: "Free Video Idea",
                                       prompt:
-                                        "Keep it friendly and helpful — offer to send over a quick 60-second custom video concept tailored to their business, no strings attached and no meeting required.",
+                                        "Keep it friendly and helpful, no em dashes. Offer to send over a quick video concept tailored to their business, no strings attached and no meeting required.",
                                     },
                                   ].map((chip) => (
                                     <button

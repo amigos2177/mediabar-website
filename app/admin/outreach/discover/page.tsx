@@ -10,6 +10,7 @@ export default async function AdminOutreachDiscoverPage() {
     <LeadFinderClient
       configured={data.configured}
       apifyConfigured={data.apifyConfigured}
+      hunterConfigured={data.hunterConfigured}
       aiProvider={data.aiProvider}
       dbError={data.dbError}
       playbooks={data.playbooks}

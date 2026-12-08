@@ -9,9 +9,11 @@ export default async function AdminOutreachCommandCenterPage() {
   return (
     <OutreachCommandCenter
       configured={data.configured}
+      hunterConfigured={data.hunterConfigured}
       dbError={data.dbError}
       playbooks={data.playbooks}
       prospects={data.prospects}
+      pendingCandidates={data.pendingCandidates}
       kpis={data.kpis}
       serverNowIso={data.serverNowIso}
     />

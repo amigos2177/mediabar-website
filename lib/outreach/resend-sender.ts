@@ -127,6 +127,7 @@ export interface SendOutreachEmailParams {
   renderedSubject: string;
   renderedBody: string;
   bypassDailyCap?: boolean;
+  includeSignature?: boolean;
 }
 
 export interface SendOutreachEmailResult {
@@ -214,10 +215,13 @@ export async function sendOutreachEmail(
     }
   }
 
-  // 2. Send via Resend with clean personal body + Media Bar executive signature (HTML + plain-text fallback)
+  // 2. Send via Resend: Step 1 is strictly plain-text by default; Step 3+ (or explicit toggle) includes studio signature
   const resend = new Resend(apiKey);
   const { from, replyTo } = getOutreachSenderConfig();
-  const html = buildOutreachEmailHtml(text);
+  const shouldIncludeSignature =
+    typeof params.includeSignature === "boolean"
+      ? params.includeSignature
+      : stepNumber >= 3;
   const now = new Date();
   const nowIso = now.toISOString();
 
@@ -225,18 +229,32 @@ export async function sendOutreachEmail(
   let sendErrorMessage: string | null = null;
 
   try {
-    const { data, error } = await resend.emails.send({
-      from,
-      replyTo,
-      to: toEmail,
-      subject,
-      html,
-      text,
-      tags: [
-        { name: "prospect_id", value: prospect.id },
-        { name: "step", value: String(stepNumber) },
-      ],
-    });
+    const emailPayload = shouldIncludeSignature
+      ? {
+          from,
+          replyTo,
+          to: toEmail,
+          subject,
+          html: buildOutreachEmailHtml(text),
+          text,
+          tags: [
+            { name: "prospect_id", value: prospect.id },
+            { name: "step", value: String(stepNumber) },
+          ],
+        }
+      : {
+          from,
+          replyTo,
+          to: toEmail,
+          subject,
+          text,
+          tags: [
+            { name: "prospect_id", value: prospect.id },
+            { name: "step", value: String(stepNumber) },
+          ],
+        };
+
+    const { data, error } = await resend.emails.send(emailPayload);
 
     if (error) {
       sendErrorMessage = error.message || "Resend failed to send email.";

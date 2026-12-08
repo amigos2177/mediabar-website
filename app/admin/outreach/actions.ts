@@ -14,16 +14,27 @@ import {
   rewriteOutreachEmailWithAi,
   type RewriteEmailInput,
 } from "@/lib/outreach/ai-qualifier";
+import {
+  findDecisionMakerWithHunter,
+  isGenericEmail,
+  isHunterConfigured,
+} from "@/lib/outreach/hunter";
 import { sendOutreachEmail } from "@/lib/outreach/resend-sender";
 import {
   computeNextTouchAt,
   DEFAULT_SA_COMMERCIAL_PLAYBOOK,
   sortPlaybookSteps,
 } from "@/lib/outreach/templates";
+import {
+  buildTrackedReelUrl,
+  generateTrackedReelSlug,
+  inferReelVertical,
+} from "@/lib/outreach/tracked-reels";
 import type {
   PlaybookStep,
   ProspectStatus,
   ReplyTag,
+  TrackedReelVertical,
 } from "@/lib/outreach/types";
 
 export interface ActionResult<T = undefined> {
@@ -145,6 +156,9 @@ export async function createProspectAction(
         trigger_note: triggerNote,
         proof_client: (input.proof_client || "MK Marlow").trim(),
         status: "active",
+        auto_follow_up: false,
+        email_source: "manual",
+        is_generic_email: isGenericEmail(email),
         reply_tag: null,
         current_step: 1,
         next_touch_at: new Date().toISOString(),
@@ -804,6 +818,7 @@ export async function sendEmailAndMarkTouchAction(input: {
   renderedSubject: string;
   renderedBody: string;
   bypassDailyCap?: boolean;
+  includeSignature?: boolean;
 }): Promise<
   ActionResult<{
     completedCadence: boolean;
@@ -818,7 +833,9 @@ export async function sendEmailAndMarkTouchAction(input: {
 
     const { data: prospect, error: prospectErr } = await supabase
       .from("outreach_prospects")
-      .select("id, playbook_id, email, status, unsubscribed_at, current_step")
+      .select(
+        "id, playbook_id, company, email, status, unsubscribed_at, current_step, tracked_reel_slug, tracked_reel_vertical"
+      )
       .eq("id", input.prospectId)
       .single();
 
@@ -827,6 +844,42 @@ export async function sendEmailAndMarkTouchAction(input: {
         ok: false,
         error: prospectErr?.message || "Prospect not found.",
       };
+    }
+
+    let finalSubject = input.renderedSubject;
+    let finalBody = input.renderedBody;
+
+    // Auto-generate tracked reel slug if template token {{tracked_reel_url}} is still present
+    if (
+      finalBody.includes("{{tracked_reel_url}}") ||
+      finalSubject.includes("{{tracked_reel_url}}")
+    ) {
+      let slug = prospect.tracked_reel_slug as string | null;
+      if (!slug) {
+        slug = generateTrackedReelSlug(prospect.company);
+        let vertical: TrackedReelVertical = "commercial";
+        if (prospect.playbook_id) {
+          const { data: pb } = await supabase
+            .from("outreach_playbooks")
+            .select("name, vertical")
+            .eq("id", prospect.playbook_id)
+            .maybeSingle();
+          vertical = inferReelVertical(pb?.name, pb?.vertical);
+        }
+        await supabase
+          .from("outreach_prospects")
+          .update({
+            tracked_reel_slug: slug,
+            tracked_reel_vertical: prospect.tracked_reel_vertical || vertical,
+          })
+          .eq("id", prospect.id);
+      }
+      const reelUrl = buildTrackedReelUrl(slug);
+      finalBody = finalBody.replace(/\{\{\s*tracked_reel_url\s*\}\}/gi, reelUrl);
+      finalSubject = finalSubject.replace(
+        /\{\{\s*tracked_reel_url\s*\}\}/gi,
+        reelUrl
+      );
     }
 
     const result = await sendOutreachEmail({
@@ -841,9 +894,10 @@ export async function sendEmailAndMarkTouchAction(input: {
       },
       stepNumber: input.stepNumber,
       channel: input.channel,
-      renderedSubject: input.renderedSubject,
-      renderedBody: input.renderedBody,
+      renderedSubject: finalSubject,
+      renderedBody: finalBody,
       bypassDailyCap: Boolean(input.bypassDailyCap),
+      includeSignature: input.includeSignature,
     });
 
     revalidateOutreach();
@@ -868,6 +922,401 @@ export async function sendEmailAndMarkTouchAction(input: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to send email.",
+    };
+  }
+}
+
+export async function enrichProspectWithHunterAction(
+  prospectId: string
+): Promise<
+  ActionResult<{
+    found: boolean;
+    contactName?: string;
+    contactRole?: string;
+    email?: string;
+    linkedinUrl?: string;
+    confidence?: number;
+  }>
+> {
+  try {
+    await requireAdminSession();
+    if (!isHunterConfigured()) {
+      return {
+        ok: false,
+        error:
+          "HUNTER_API_KEY is not configured in Vercel Environment Variables.",
+      };
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data: prospect, error: fetchErr } = await supabase
+      .from("outreach_prospects")
+      .select("id, email, notes, contact_role, linkedin_url")
+      .eq("id", prospectId)
+      .single();
+
+    if (fetchErr || !prospect) {
+      return { ok: false, error: fetchErr?.message || "Prospect not found." };
+    }
+
+    const websiteMatch = (prospect.notes || "").match(/Website:\s*(\S+)/i);
+    const domainInput = websiteMatch?.[1] || prospect.email || "";
+    if (!domainInput) {
+      return {
+        ok: false,
+        error: "No company domain found on this prospect for Hunter lookup.",
+      };
+    }
+
+    const match = await findDecisionMakerWithHunter(domainInput);
+    if (!match) {
+      return { ok: true, data: { found: false } };
+    }
+
+    const { error: updErr } = await supabase
+      .from("outreach_prospects")
+      .update({
+        contact_name: match.contact_name,
+        contact_role: match.contact_role || prospect.contact_role || "",
+        email: match.email,
+        linkedin_url: match.linkedin_url || prospect.linkedin_url || "",
+        email_source: "hunter",
+        is_generic_email: false,
+      })
+      .eq("id", prospectId);
+
+    if (updErr) {
+      return { ok: false, error: updErr.message };
+    }
+
+    revalidateOutreach();
+    return {
+      ok: true,
+      data: {
+        found: true,
+        contactName: match.contact_name,
+        contactRole: match.contact_role,
+        email: match.email,
+        linkedinUrl: match.linkedin_url,
+        confidence: match.email_confidence,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Hunter.io enrichment failed.",
+    };
+  }
+}
+
+export async function refreshProspectTriggerAction(
+  prospectId: string
+): Promise<ActionResult<{ triggerNote: string; proofClient: string }>> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { data: prospect, error: fetchErr } = await supabase
+      .from("outreach_prospects")
+      .select("id, company, email, contact_role, notes")
+      .eq("id", prospectId)
+      .single();
+
+    if (fetchErr || !prospect) {
+      return { ok: false, error: fetchErr?.message || "Prospect not found." };
+    }
+
+    const websiteMatch = (prospect.notes || "").match(/Website:\s*(\S+)/i);
+    const result = await researchCompanyHookWithAi({
+      company: prospect.company,
+      website: websiteMatch?.[1],
+      email: prospect.email || undefined,
+      contactRole: prospect.contact_role || undefined,
+    });
+
+    const { error: updErr } = await supabase
+      .from("outreach_prospects")
+      .update({
+        trigger_note: result.triggerNote,
+        proof_client: result.proofClient,
+      })
+      .eq("id", prospectId);
+
+    if (updErr) {
+      return { ok: false, error: updErr.message };
+    }
+
+    revalidateOutreach();
+    return {
+      ok: true,
+      data: {
+        triggerNote: result.triggerNote,
+        proofClient: result.proofClient,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to refresh trigger with AI.",
+    };
+  }
+}
+
+export async function updateProspectProofClientAction(input: {
+  prospectId: string;
+  proofClient: string;
+}): Promise<ActionResult> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { error } = await supabase
+      .from("outreach_prospects")
+      .update({ proof_client: input.proofClient.trim() || "MK Marlow" })
+      .eq("id", input.prospectId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidateOutreach();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update proof client.",
+    };
+  }
+}
+
+export async function attachTrackedReelAction(input: {
+  prospectId: string;
+  vertical?: TrackedReelVertical;
+}): Promise<
+  ActionResult<{ slug: string; url: string; vertical: TrackedReelVertical }>
+> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { data: prospect, error: fetchErr } = await supabase
+      .from("outreach_prospects")
+      .select("id, company, playbook_id, tracked_reel_slug, tracked_reel_vertical")
+      .eq("id", input.prospectId)
+      .single();
+
+    if (fetchErr || !prospect) {
+      return { ok: false, error: fetchErr?.message || "Prospect not found." };
+    }
+
+    let vertical: TrackedReelVertical =
+      input.vertical ||
+      (prospect.tracked_reel_vertical as TrackedReelVertical | null) ||
+      "commercial";
+
+    if (!input.vertical && !prospect.tracked_reel_vertical && prospect.playbook_id) {
+      const { data: pb } = await supabase
+        .from("outreach_playbooks")
+        .select("name, vertical")
+        .eq("id", prospect.playbook_id)
+        .maybeSingle();
+      vertical = inferReelVertical(pb?.name, pb?.vertical);
+    }
+
+    const slug =
+      (prospect.tracked_reel_slug as string | null) ||
+      generateTrackedReelSlug(prospect.company);
+
+    const { error: updErr } = await supabase
+      .from("outreach_prospects")
+      .update({
+        tracked_reel_slug: slug,
+        tracked_reel_vertical: vertical,
+      })
+      .eq("id", input.prospectId);
+
+    if (updErr) {
+      return { ok: false, error: updErr.message };
+    }
+
+    revalidateOutreach();
+    return {
+      ok: true,
+      data: {
+        slug,
+        url: buildTrackedReelUrl(slug),
+        vertical,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to generate tracked reel link.",
+    };
+  }
+}
+
+export async function approveCandidateAndSendAction(input: {
+  candidateId: string;
+  playbookId: string | null;
+  proofClient: string;
+  renderedSubject: string;
+  renderedBody: string;
+  includeSignature?: boolean;
+  bypassDailyCap?: boolean;
+  attachTrackedReel?: boolean;
+}): Promise<
+  ActionResult<{
+    prospectId: string;
+    completedCadence: boolean;
+    nextStep: number;
+    sentTodayCount?: number;
+  }>
+> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { data: candidate, error: candErr } = await supabase
+      .from("outreach_lead_candidates")
+      .select("*")
+      .eq("id", input.candidateId)
+      .single();
+
+    if (candErr || !candidate) {
+      return { ok: false, error: candErr?.message || "Candidate not found." };
+    }
+
+    const email = String(candidate.email || "").trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      return {
+        ok: false,
+        error: "Candidate needs a valid email before sending.",
+      };
+    }
+
+    const effectivePlaybookId =
+      input.playbookId || candidate.playbook_id || null;
+    let trackedSlug: string | null = null;
+    let trackedVertical: TrackedReelVertical | null = null;
+
+    if (
+      input.attachTrackedReel ||
+      input.renderedBody.includes("{{tracked_reel_url}}")
+    ) {
+      trackedSlug = generateTrackedReelSlug(candidate.company);
+      if (effectivePlaybookId) {
+        const { data: pb } = await supabase
+          .from("outreach_playbooks")
+          .select("name, vertical")
+          .eq("id", effectivePlaybookId)
+          .maybeSingle();
+        trackedVertical = inferReelVertical(pb?.name, pb?.vertical);
+      } else {
+        trackedVertical = "commercial";
+      }
+    }
+
+    const { data: prospect, error: insertErr } = await supabase
+      .from("outreach_prospects")
+      .insert({
+        playbook_id: effectivePlaybookId,
+        company: candidate.company,
+        contact_name: candidate.contact_name || "Leadership Team",
+        contact_role: candidate.contact_role || "",
+        email,
+        linkedin_url: candidate.linkedin_url || "",
+        trigger_note: candidate.trigger_note || "",
+        proof_client: input.proofClient.trim() || candidate.proof_client || "MK Marlow",
+        status: "active",
+        auto_follow_up: false,
+        email_source: candidate.email_source || "apify",
+        is_generic_email: isGenericEmail(email),
+        tracked_reel_slug: trackedSlug,
+        tracked_reel_vertical: trackedVertical,
+        reply_tag: null,
+        current_step: 1,
+        next_touch_at: new Date().toISOString(),
+        notes: [
+          candidate.website ? `Website: ${candidate.website}` : "",
+          candidate.phone ? `Phone: ${candidate.phone}` : "",
+          candidate.ai_rationale
+            ? `AI Fit (${candidate.tier} · ${candidate.fit_score}/100): ${candidate.ai_rationale}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      })
+      .select("id, playbook_id, email, status, unsubscribed_at, current_step")
+      .single();
+
+    if (insertErr || !prospect) {
+      return {
+        ok: false,
+        error: insertErr?.message || "Failed to approve candidate.",
+      };
+    }
+
+    await supabase
+      .from("outreach_lead_candidates")
+      .update({ status: "approved", prospect_id: prospect.id })
+      .eq("id", input.candidateId);
+
+    const reelUrl = buildTrackedReelUrl(trackedSlug);
+    const finalSubject = input.renderedSubject.replace(
+      /\{\{\s*tracked_reel_url\s*\}\}/gi,
+      reelUrl
+    );
+    const finalBody = input.renderedBody.replace(
+      /\{\{\s*tracked_reel_url\s*\}\}/gi,
+      reelUrl
+    );
+
+    const sendRes = await sendOutreachEmail({
+      supabase,
+      prospect,
+      stepNumber: 1,
+      channel: "email",
+      renderedSubject: finalSubject,
+      renderedBody: finalBody,
+      bypassDailyCap: Boolean(input.bypassDailyCap),
+      includeSignature: Boolean(input.includeSignature),
+    });
+
+    revalidateOutreach();
+    revalidatePath("/admin/outreach/discover");
+
+    if (!sendRes.ok) {
+      return {
+        ok: false,
+        error: sendRes.error || "Approved prospect, but email failed to send.",
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        prospectId: prospect.id,
+        completedCadence: Boolean(sendRes.completedCadence),
+        nextStep: sendRes.nextStep ?? 2,
+        sentTodayCount: sendRes.sentTodayCount,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to approve and send email.",
     };
   }
 }

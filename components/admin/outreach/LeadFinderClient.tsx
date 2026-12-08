@@ -6,10 +6,14 @@ import Link from "next/link";
 import {
   approveAllATierAction,
   approveCandidateAction,
+  bulkEnrichMissingCandidatesAction,
+  enrichCandidateWithHunterAction,
   launchLeadFinderRunAction,
+  refreshCandidateTriggerAction,
   rejectCandidateAction,
   syncAndQualifyRunAction,
 } from "@/app/admin/outreach/discover/actions";
+import { isGenericEmail } from "@/lib/outreach/hunter";
 import { PROOF_CLIENT_PRESETS } from "@/lib/outreach/templates";
 import type {
   OutreachLeadCandidate,
@@ -20,6 +24,7 @@ import type {
 interface LeadFinderClientProps {
   configured: boolean;
   apifyConfigured: boolean;
+  hunterConfigured: boolean;
   aiProvider: "gemini" | "openai" | null;
   dbError: string | null;
   playbooks: OutreachPlaybook[];
@@ -74,6 +79,7 @@ interface CandidateEdits {
 export function LeadFinderClient({
   configured,
   apifyConfigured,
+  hunterConfigured,
   aiProvider,
   dbError,
   playbooks,
@@ -83,6 +89,9 @@ export function LeadFinderClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [enrichingId, setEnrichingId] = useState<string | null>(null);
+  const [refreshingTriggerId, setRefreshingTriggerId] = useState<string | null>(null);
+  const [bulkEnriching, setBulkEnriching] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -258,8 +267,84 @@ export function LeadFinderClient({
     });
   }
 
+  function handleEnrichCandidate(c: OutreachLeadCandidate) {
+    setEnrichingId(c.id);
+    setError(null);
+    startTransition(async () => {
+      const res = await enrichCandidateWithHunterAction(c.id);
+      setEnrichingId(null);
+      if (!res.ok) {
+        showToast(res.error || "Hunter enrichment failed.");
+        return;
+      }
+      if (!res.data?.found) {
+        showToast(`No direct decision-maker email found in Hunter for ${c.company}.`);
+        return;
+      }
+      patchEdits(c, {
+        contactName: res.data.contactName || getEdits(c).contactName,
+        contactRole: res.data.contactRole || getEdits(c).contactRole,
+        email: res.data.email || getEdits(c).email,
+        linkedinUrl: res.data.linkedinUrl || getEdits(c).linkedinUrl,
+      });
+      showToast(
+        `Found ${res.data.contactName} (${res.data.email}) via Hunter (${res.data.confidence || 0}% confidence)!`
+      );
+      router.refresh();
+    });
+  }
+
+  function handleBulkEnrichMissing() {
+    setBulkEnriching(true);
+    setError(null);
+    startTransition(async () => {
+      const res = await bulkEnrichMissingCandidatesAction(15);
+      setBulkEnriching(false);
+      if (!res.ok || !res.data) {
+        showToast(res.error || "Bulk Hunter enrichment failed.");
+        return;
+      }
+      showToast(
+        `Hunter checked ${res.data.checked} leads: ${res.data.enriched} enriched, ${res.data.noMatch} no match${
+          res.data.failed ? `, ${res.data.failed} errors` : ""
+        }.`
+      );
+      router.refresh();
+    });
+  }
+
+  function handleRefreshTrigger(c: OutreachLeadCandidate) {
+    setRefreshingTriggerId(c.id);
+    setError(null);
+    startTransition(async () => {
+      const res = await refreshCandidateTriggerAction(c.id);
+      setRefreshingTriggerId(null);
+      if (!res.ok || !res.data) {
+        showToast(res.error || "Failed to refresh trigger.");
+        return;
+      }
+      patchEdits(c, {
+        triggerNote: res.data.triggerNote,
+        proofClient: res.data.proofClient,
+      });
+      showToast(`Refreshed natural trigger for ${c.company}.`);
+      router.refresh();
+    });
+  }
+
   const counts = useMemo(() => {
     const pending = candidates.filter((c) => c.status === "pending");
+    const needsEnrichment = pending.filter((c) => {
+      const em = (c.email || "").trim();
+      const name = (c.contact_name || "").trim().toLowerCase();
+      return (
+        !em ||
+        Boolean(c.is_generic_email) ||
+        isGenericEmail(em) ||
+        !name ||
+        name === "leadership team"
+      );
+    }).length;
     return {
       pendingAll: pending.length,
       pendingA: pending.filter((c) => c.tier === "A").length,
@@ -269,6 +354,7 @@ export function LeadFinderClient({
       pendingB: pending.filter((c) => c.tier === "B").length,
       approved: candidates.filter((c) => c.status === "approved").length,
       rejected: candidates.filter((c) => c.status === "rejected").length,
+      needsEnrichment,
     };
   }, [candidates]);
 
@@ -286,7 +372,7 @@ export function LeadFinderClient({
   return (
     <div>
       {/* Configuration Status Banners */}
-      {(!apifyConfigured || !aiProvider) && (
+      {(!apifyConfigured || !aiProvider || !hunterConfigured) && (
         <div className="outreach-alert outreach-alert-warn">
           <strong>Lead Finder API Keys:</strong>{" "}
           {!apifyConfigured && (
@@ -294,10 +380,15 @@ export function LeadFinderClient({
               Add <code>APIFY_API_TOKEN</code> to Vercel Environment Variables.{" "}
             </span>
           )}
+          {!hunterConfigured && (
+            <span>
+              Add <code>HUNTER_API_KEY</code> to enable 1-click Hunter.io decision-maker enrichment.{" "}
+            </span>
+          )}
           {!aiProvider && (
             <span>
               Add <code>GEMINI_API_KEY</code> (recommended) or{" "}
-              <code>OPENAI_API_KEY</code> to enable AI 3x3 hook generation.
+              <code>OPENAI_API_KEY</code> to enable AI trigger generation.
             </span>
           )}
         </div>
@@ -522,16 +613,34 @@ export function LeadFinderClient({
             </h2>
           </div>
 
-          {counts.pendingAWithEmail > 0 && (
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={handleApproveAllATier}
-              className="outreach-btn outreach-btn-gold"
-            >
-              Approve All A-Tier With Email ({counts.pendingAWithEmail}) → Due Today
-            </button>
-          )}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {counts.needsEnrichment > 0 && (
+              <button
+                type="button"
+                disabled={bulkEnriching || isPending}
+                onClick={handleBulkEnrichMissing}
+                className="outreach-btn outreach-btn-sm"
+                style={{
+                  borderColor: "rgba(214, 182, 92, 0.45)",
+                  color: "#e4c670",
+                }}
+              >
+                {bulkEnriching
+                  ? "Enriching up to 15..."
+                  : `Enrich Missing Contacts (${Math.min(15, counts.needsEnrichment)} / ${counts.needsEnrichment})`}
+              </button>
+            )}
+            {counts.pendingAWithEmail > 0 && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleApproveAllATier}
+                className="outreach-btn outreach-btn-gold"
+              >
+                Approve All A-Tier With Email ({counts.pendingAWithEmail}) → Due Today
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="outreach-tabs" style={{ marginBottom: 16 }}>
@@ -645,6 +754,17 @@ export function LeadFinderClient({
                         >
                           Tier {c.tier} · {c.fit_score}/100
                         </span>
+                        {c.email_source === "hunter" && (
+                          <span className="outreach-badge outreach-badge-green">
+                            Hunter Direct
+                            {c.email_confidence ? ` · ${c.email_confidence}%` : ""}
+                          </span>
+                        )}
+                        {(c.is_generic_email || (e.email && isGenericEmail(e.email))) && (
+                          <span className="outreach-badge outreach-badge-gold">
+                            Generic Inbox
+                          </span>
+                        )}
                         {!c.has_homepage_video && (
                           <span className="outreach-badge outreach-badge-red">
                             No Homepage Video
@@ -691,7 +811,33 @@ export function LeadFinderClient({
                     </div>
 
                     {c.status === "pending" && (
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        <button
+                          type="button"
+                          disabled={enrichingId === c.id || isBusy || isPending}
+                          onClick={() => handleEnrichCandidate(c)}
+                          className="outreach-btn outreach-btn-sm"
+                          style={{
+                            borderColor: "rgba(214, 182, 92, 0.45)",
+                            color: "#e4c670",
+                          }}
+                        >
+                          {enrichingId === c.id
+                            ? "Searching Hunter..."
+                            : c.is_generic_email || !e.email
+                            ? "Find Direct Email"
+                            : "Enrich via Hunter"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={refreshingTriggerId === c.id || isBusy || isPending}
+                          onClick={() => handleRefreshTrigger(c)}
+                          className="outreach-btn outreach-btn-sm"
+                        >
+                          {refreshingTriggerId === c.id
+                            ? "Refreshing..."
+                            : "Refresh Trigger"}
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy || isPending}

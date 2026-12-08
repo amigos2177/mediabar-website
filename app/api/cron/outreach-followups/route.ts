@@ -11,6 +11,10 @@ import {
   interpolateTemplate,
   sortPlaybookSteps,
 } from "@/lib/outreach/templates";
+import {
+  generateTrackedReelSlug,
+  inferReelVertical,
+} from "@/lib/outreach/tracked-reels";
 import type { OutreachProspect, PlaybookStep } from "@/lib/outreach/types";
 
 export const runtime = "nodejs";
@@ -33,11 +37,13 @@ interface JoinedProspectRow extends OutreachProspect {
     | {
         id: string;
         name: string;
+        vertical?: string;
         steps: PlaybookStep[] | null;
       }
     | Array<{
         id: string;
         name: string;
+        vertical?: string;
         steps: PlaybookStep[] | null;
       }>
     | null;
@@ -94,9 +100,12 @@ async function handleCronFollowUps(req: Request) {
         last_sent_at,
         last_resend_email_id,
         unsubscribed_at,
+        tracked_reel_slug,
+        tracked_reel_vertical,
         outreach_playbooks (
           id,
           name,
+          vertical,
           steps
         )
       `
@@ -143,6 +152,29 @@ async function handleCronFollowUps(req: Request) {
         continue;
       }
 
+      // Auto-attach a tracked vertical reel slug before sending any step that references {{tracked_reel_url}}
+      if (
+        !prospect.tracked_reel_slug &&
+        (step.body_template.includes("tracked_reel_url") ||
+          step.subject_template.includes("tracked_reel_url"))
+      ) {
+        const slug = generateTrackedReelSlug(prospect.company);
+        const vertical =
+          prospect.tracked_reel_vertical ||
+          inferReelVertical(joinedPlaybook?.name, joinedPlaybook?.vertical);
+        const { error: slugErr } = await supabase
+          .from("outreach_prospects")
+          .update({
+            tracked_reel_slug: slug,
+            tracked_reel_vertical: vertical,
+          })
+          .eq("id", prospect.id);
+        if (!slugErr) {
+          prospect.tracked_reel_slug = slug;
+          prospect.tracked_reel_vertical = vertical;
+        }
+      }
+
       const renderedSubject = interpolateTemplate(
         step.subject_template,
         prospect
@@ -158,6 +190,7 @@ async function handleCronFollowUps(req: Request) {
         renderedSubject,
         renderedBody,
         bypassDailyCap: false,
+        includeSignature: step.step_number >= 3,
       });
 
       if (res.ok) {

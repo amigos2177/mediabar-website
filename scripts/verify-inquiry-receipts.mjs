@@ -75,7 +75,7 @@ for (const source of [undefined, 'contact-quick-question', 'video-production-faq
   assert(email.html.includes(receipt.inquiryReference))
   assert(!email.subject.includes('[INTERNAL TEST]'))
   assert(!email.html.includes('attacker-supplied-reference'))
-  assert.equal(email.to, 'contact@mediabarproductions.com')
+  assert.equal(email.to, 'ruben@mediabarproductions.com')
   assert.equal(email.replyTo, valid.email)
   assert(email.html.includes('isolated-fixture') && email.html.includes('home-hero'))
   const analytics = measurement.inquiryReceiptProperties(receipt)

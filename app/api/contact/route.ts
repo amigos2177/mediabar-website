@@ -399,7 +399,7 @@ export async function POST(req: NextRequest) {
     const fullName = [firstName, lastName].filter(Boolean).join(' ').replace(/[\r\n]/g, ' ')
     const { error } = await getResend().emails.send({
       from: 'Media Bar Website <forms@mediabarproductions.com>',
-      to: 'contact@mediabarproductions.com',
+      to: 'ruben@mediabarproductions.com',
       replyTo: email,
       subject: `${internalTest ? '[INTERNAL TEST] ' : ''}${subject} from ${fullName} [${inquiryReference}]`,
       html: buildHtml(fields),

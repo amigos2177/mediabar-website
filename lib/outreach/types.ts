@@ -39,6 +39,14 @@ export type ReplyTag =
   | "send_info"
   | "referral";
 
+export type EmailSource = "apify" | "hunter" | "manual" | "website";
+
+export type TrackedReelVertical =
+  | "commercial"
+  | "corporate"
+  | "events"
+  | "spotlight";
+
 export type DeliveryStatus =
   | "queued"
   | "sent"
@@ -86,6 +94,12 @@ export interface OutreachProspect {
   last_sent_at?: string | null;
   last_resend_email_id?: string | null;
   unsubscribed_at?: string | null;
+  email_source?: EmailSource | null;
+  is_generic_email?: boolean;
+  tracked_reel_slug?: string | null;
+  tracked_reel_vertical?: string | null;
+  reel_view_count?: number;
+  reel_last_viewed_at?: string | null;
   logs?: OutreachLog[];
 }
 
@@ -143,5 +157,9 @@ export interface OutreachLeadCandidate {
   ai_rationale: string;
   status: LeadCandidateStatus;
   prospect_id: string | null;
+  email_source?: EmailSource | null;
+  email_confidence?: number | null;
+  is_generic_email?: boolean;
+  enriched_at?: string | null;
   created_at: string;
 }

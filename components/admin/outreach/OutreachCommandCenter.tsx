@@ -4,11 +4,14 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  attachTrackedReelAction,
   createProspectAction,
   deleteProspectAction,
+  enrichProspectWithHunterAction,
   markProspectRepliedAction,
   markTouchSentAction,
   pauseProspectAction,
+  refreshProspectTriggerAction,
   researchProspectNoteAction,
   rewriteTouchWithAiAction,
   seedDefaultPlaybookAction,
@@ -17,6 +20,7 @@ import {
   updateProspectPlaybookAction,
   updateProspectStatusAction,
 } from "@/app/admin/outreach/actions";
+import { isGenericEmail } from "@/lib/outreach/hunter";
 import {
   formatChannelLabel,
   interpolateTemplate,
@@ -26,22 +30,40 @@ import {
 import type {
   DeliveryStatus,
   OutreachKpis,
+  OutreachLeadCandidate,
   OutreachPlaybook,
   OutreachProspect,
   PlaybookStep,
 } from "@/lib/outreach/types";
+import { MorningSprintView } from "./MorningSprintView";
 import { ReplyPivotDrawer } from "./ReplyPivotDrawer";
 
 interface OutreachCommandCenterProps {
   configured: boolean;
+  hunterConfigured: boolean;
   dbError: string | null;
   playbooks: OutreachPlaybook[];
   prospects: OutreachProspect[];
+  pendingCandidates: OutreachLeadCandidate[];
   kpis: OutreachKpis;
   serverNowIso: string;
 }
 
+type WorkspaceMode = "sprint" | "queue";
 type QueueTab = "due_today" | "upcoming" | "replied_booked" | "soft_no" | "all";
+
+function formatRelativeTime(iso?: string | null, nowIso?: string): string {
+  if (!iso) return "";
+  const diffMs = (nowIso ? Date.parse(nowIso) : Date.now()) - Date.parse(iso);
+  if (!Number.isFinite(diffMs) || diffMs < 0) return "just now";
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
 
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
@@ -97,14 +119,17 @@ function getStepForProspect(
 
 export function OutreachCommandCenter({
   configured,
+  hunterConfigured,
   dbError,
   playbooks,
   prospects,
+  pendingCandidates,
   kpis,
   serverNowIso,
 }: OutreachCommandCenterProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("sprint");
   const [busyProspectId, setBusyProspectId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -137,6 +162,9 @@ export function OutreachCommandCenter({
   const [researchingNote, setResearchingNote] = useState(false);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [overrideCapByProspect, setOverrideCapByProspect] = useState<
+    Record<string, boolean>
+  >({});
+  const [signatureOverrides, setSignatureOverrides] = useState<
     Record<string, boolean>
   >({});
 
@@ -338,14 +366,15 @@ export function OutreachCommandCenter({
     prospect: OutreachProspect,
     step: PlaybookStep,
     renderedSubject: string,
-    renderedBody: string
+    renderedBody: string,
+    includeSignature: boolean
   ) {
     const bypassDailyCap = Boolean(overrideCapByProspect[prospect.id]);
     if (
       !window.confirm(
-        `Send this email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}${
-          bypassDailyCap ? "\n\n(Daily cap override enabled)" : ""
-        }`
+        `Send this email right now via Resend?\n\nTo: ${prospect.email}\nSubject: ${renderedSubject}\nFormat: ${
+          includeSignature ? "Branded Studio Signature" : "Plain Text Only"
+        }${bypassDailyCap ? "\n\n(Daily cap override enabled)" : ""}`
       )
     ) {
       return;
@@ -360,6 +389,7 @@ export function OutreachCommandCenter({
         renderedSubject,
         renderedBody,
         bypassDailyCap,
+        includeSignature,
       });
       setSendingEmailId(null);
 
@@ -379,6 +409,87 @@ export function OutreachCommandCenter({
           `Email sent to ${prospect.email} — logged & advanced to Step ${res.data?.nextStep}!`
         );
       }
+      router.refresh();
+    });
+  }
+
+  function handleEnrichProspect(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await enrichProspectWithHunterAction(prospect.id);
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Hunter enrichment failed.");
+        return;
+      }
+      if (!res.data?.found) {
+        showToast(`No direct decision-maker email found in Hunter for ${prospect.company}.`);
+        return;
+      }
+      const overrideKey = `${prospect.id}:${prospect.current_step}`;
+      setSubjectOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      setBodyOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      showToast(
+        `Found ${res.data.contactName} (${res.data.email}) via Hunter!`
+      );
+      router.refresh();
+    });
+  }
+
+  function handleRefreshProspectTrigger(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await refreshProspectTriggerAction(prospect.id);
+      setBusyProspectId(null);
+      if (!res.ok) {
+        showToast(res.error || "Failed to refresh trigger.");
+        return;
+      }
+      const overrideKey = `${prospect.id}:${prospect.current_step}`;
+      setSubjectOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      setBodyOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      showToast(`Refreshed natural trigger for ${prospect.company}.`);
+      router.refresh();
+    });
+  }
+
+  function handleAttachTrackedReel(prospect: OutreachProspect) {
+    setBusyProspectId(prospect.id);
+    startTransition(async () => {
+      const res = await attachTrackedReelAction({ prospectId: prospect.id });
+      setBusyProspectId(null);
+      if (!res.ok || !res.data) {
+        showToast(res.error || "Failed to generate tracked reel link.");
+        return;
+      }
+      const overrideKey = `${prospect.id}:${prospect.current_step}`;
+      setSubjectOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      setBodyOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[overrideKey];
+        return copy;
+      });
+      showToast(`Tracked reel link ready: ${res.data.url}`);
       router.refresh();
     });
   }
@@ -611,6 +722,45 @@ export function OutreachCommandCenter({
         </div>
       )}
 
+      {/* Top-Level Mode Switcher: Morning Sprint vs Queue */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
+        <div className="outreach-tabs">
+          <button
+            type="button"
+            onClick={() => setWorkspaceMode("sprint")}
+            className={`outreach-tab ${
+              workspaceMode === "sprint" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Morning Sprint (Fast Mode)
+          </button>
+          <button
+            type="button"
+            onClick={() => setWorkspaceMode("queue")}
+            className={`outreach-tab ${
+              workspaceMode === "queue" ? "outreach-tab-active" : ""
+            }`}
+          >
+            Queue &amp; Pipeline ({kpis.totalProspects})
+          </button>
+        </div>
+
+        {!hunterConfigured && (
+          <span style={{ fontSize: 12, color: "#f3dc98" }}>
+            Add <code>HUNTER_API_KEY</code> in Vercel to enable 1-click Hunter enrichment.
+          </span>
+        )}
+      </div>
+
       {/* Daily Send Cap Meter */}
       <section className="outreach-cap-bar" aria-label="Daily Send Cap">
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -656,12 +806,35 @@ export function OutreachCommandCenter({
             />
           </div>
           <span style={{ fontSize: 11, color: "#9e9ea9" }}>
-            Branded signature · Auto follow-ups run Mon–Fri 8:30 AM CST
+            Step 1 plain-text · Step 3+ studio signature · Cron Mon–Fri 8:30 AM CST
           </span>
         </div>
       </section>
 
-      {/* 1. Top KPI Bar */}
+      {workspaceMode === "sprint" && (
+        <MorningSprintView
+          playbooks={playbooks}
+          prospects={prospects}
+          pendingCandidates={pendingCandidates}
+          kpis={kpis}
+          serverNowIso={serverNowIso}
+          onToast={showToast}
+        />
+      )}
+
+      {workspaceMode === "queue" && (
+        <>
+          {/* Reply Safety Guardrail Banner */}
+          {prospects.some((p) => p.status === "active" && p.auto_follow_up) && (
+            <div className="outreach-alert outreach-alert-warn">
+              <strong>Auto Follow-Up Safety Reminder:</strong> One or more active
+              prospects have automated follow-ups turned ON. As soon as someone
+              replies in Gmail, click <strong>Mark Replied</strong> on their row
+              so they never receive an automated follow-up.
+            </div>
+          )}
+
+          {/* 1. Top KPI Bar */}
       <section className="outreach-kpi-grid" aria-label="Outreach KPIs">
         <div className="outreach-kpi-card">
           <p className="outreach-kpi-label">Active Prospects</p>
@@ -1016,6 +1189,12 @@ export function OutreachCommandCenter({
               const canAutoFollowUp =
                 prospect.status === "active" && !isUnsubscribed;
               const atDailyCap = kpis.sentTodayCount >= kpis.dailySendCap;
+              const genericInbox =
+                Boolean(prospect.is_generic_email) ||
+                isGenericEmail(prospect.email);
+              const includeSignature =
+                signatureOverrides[overrideKey] ??
+                (step ? step.step_number >= 3 : false);
 
               return (
                 <div
@@ -1082,6 +1261,22 @@ export function OutreachCommandCenter({
                         {deliveryBadge && (
                           <span className={deliveryBadge.className}>
                             {deliveryBadge.label}
+                          </span>
+                        )}
+                        {genericInbox && (
+                          <span className="outreach-badge outreach-badge-gold">
+                            Generic Inbox
+                          </span>
+                        )}
+                        {(prospect.reel_view_count || 0) > 0 && (
+                          <span className="outreach-badge outreach-badge-purple">
+                            Watched {prospect.reel_view_count}x
+                            {prospect.reel_last_viewed_at
+                              ? ` · ${formatRelativeTime(
+                                  prospect.reel_last_viewed_at,
+                                  serverNowIso
+                                )}`
+                              : ""}
                           </span>
                         )}
                         {prospect.reply_tag && (
@@ -1157,6 +1352,21 @@ export function OutreachCommandCenter({
                         </span>
                         <span>Auto Follow-Up</span>
                       </button>
+
+                      {genericInbox && prospect.status === "active" && (
+                        <button
+                          type="button"
+                          disabled={isBusy || isPending}
+                          onClick={() => handleEnrichProspect(prospect)}
+                          className="outreach-btn outreach-btn-sm"
+                          style={{
+                            borderColor: "rgba(214, 182, 92, 0.45)",
+                            color: "#e4c670",
+                          }}
+                        >
+                          Find Direct Email
+                        </button>
+                      )}
 
                       {prospect.status === "active" && (
                         <>
@@ -1275,6 +1485,24 @@ export function OutreachCommandCenter({
                         </div>
 
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          <button
+                            type="button"
+                            disabled={isBusy || isPending}
+                            onClick={() => handleRefreshProspectTrigger(prospect)}
+                            className="outreach-btn outreach-btn-sm"
+                          >
+                            Refresh Trigger
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || isPending}
+                            onClick={() => handleAttachTrackedReel(prospect)}
+                            className="outreach-btn outreach-btn-sm"
+                          >
+                            {prospect.tracked_reel_slug
+                              ? "Tracked Reel ✓"
+                              : "Attach Tracked Reel"}
+                          </button>
                           {prospect.status !== "active" && (
                             <button
                               type="button"
@@ -1342,6 +1570,29 @@ export function OutreachCommandCenter({
                                   !isUnsubscribed &&
                                   step.channel.startsWith("email") && (
                                     <>
+                                      <label
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: 5,
+                                          fontSize: 11,
+                                          color: "#cfcfd8",
+                                          padding: "0 6px",
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={includeSignature}
+                                          onChange={(e) =>
+                                            setSignatureOverrides((prev) => ({
+                                              ...prev,
+                                              [overrideKey]: e.target.checked,
+                                            }))
+                                          }
+                                        />
+                                        Include Studio Signature
+                                      </label>
                                       {atDailyCap && (
                                         <label
                                           style={{
@@ -1386,7 +1637,8 @@ export function OutreachCommandCenter({
                                             prospect,
                                             step,
                                             renderedSubject,
-                                            renderedBody
+                                            renderedBody,
+                                            includeSignature
                                           )
                                         }
                                         className="outreach-btn outreach-btn-primary outreach-btn-sm"
@@ -1397,7 +1649,22 @@ export function OutreachCommandCenter({
                                       </button>
                                     </>
                                   )}
-                                {prospect.status === "active" && (
+                                {genericInbox && prospect.status === "active" && (
+                        <button
+                          type="button"
+                          disabled={isBusy || isPending}
+                          onClick={() => handleEnrichProspect(prospect)}
+                          className="outreach-btn outreach-btn-sm"
+                          style={{
+                            borderColor: "rgba(214, 182, 92, 0.45)",
+                            color: "#e4c670",
+                          }}
+                        >
+                          Find Direct Email
+                        </button>
+                      )}
+
+                      {prospect.status === "active" && (
                                   <button
                                     type="button"
                                     disabled={
@@ -1696,6 +1963,8 @@ export function OutreachCommandCenter({
           </div>
         )}
       </section>
+        </>
+      )}
 
       {/* Slide-Over Reply & Soft-No Pivot Drawer */}
       <ReplyPivotDrawer

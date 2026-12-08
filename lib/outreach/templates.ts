@@ -7,9 +7,10 @@ import type {
 
 export const PROOF_CLIENT_PRESETS = [
   "MK Marlow",
-  "RBFCU",
-  "Alamo Heights School Foundation",
   "ATMA Energy",
+  "RBFCU",
+  "AugustHeart",
+  "Alamo Heights School Foundation",
   "Guadalupe Regional Medical Center",
 ] as const;
 
@@ -213,6 +214,7 @@ export function interpolateTemplate(
     | "email"
     | "trigger_note"
     | "proof_client"
+    | "tracked_reel_slug"
   >
 ): string {
   const fullName = (prospect.contact_name || "").trim() || "there";
@@ -226,6 +228,10 @@ export function interpolateTemplate(
   const firstName = isGenericContact
     ? "there"
     : fullName.split(/\s+/)[0] || "there";
+  const trackedReelSlug = (prospect.tracked_reel_slug || "").trim();
+  const trackedReelUrl = trackedReelSlug
+    ? `https://www.mediabarproductions.com/r/${encodeURIComponent(trackedReelSlug)}`
+    : "https://www.mediabarproductions.com/work";
   const values: Record<string, string> = {
     contact_name: firstName,
     contact_full_name: fullName,
@@ -236,6 +242,7 @@ export function interpolateTemplate(
     trigger_note:
       (prospect.trigger_note || "").trim() || "your work around San Antonio",
     proof_client: (prospect.proof_client || "").trim() || "MK Marlow",
+    tracked_reel_url: trackedReelUrl,
   };
 
   return (template || "").replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {

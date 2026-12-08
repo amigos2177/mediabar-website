@@ -11,8 +11,14 @@ import {
 } from "@/lib/outreach/apify";
 import {
   qualifyLeadsWithAi,
+  researchCompanyHookWithAi,
   type EnrichedScrapedBusiness,
 } from "@/lib/outreach/ai-qualifier";
+import {
+  findDecisionMakerWithHunter,
+  isGenericEmail,
+  isHunterConfigured,
+} from "@/lib/outreach/hunter";
 import type { ActionResult } from "../actions";
 
 function revalidateDiscover() {
@@ -198,6 +204,7 @@ export async function syncAndQualifyRunAction(runRowId: string): Promise<
 
     const rowsToInsert = enriched.map(({ index, business, signals }) => {
       const ai = aiMap.get(index);
+      const foundEmail = (signals.foundEmail || "").trim().toLowerCase();
       return {
         run_id: run.id,
         playbook_id: run.playbook_id || null,
@@ -211,28 +218,70 @@ export async function syncAndQualifyRunAction(runRowId: string): Promise<
         has_homepage_video: signals.hasHomepageVideo,
         contact_name: ai?.contact_name || "Leadership Team",
         contact_role: ai?.contact_role || "Owner / Marketing Lead",
-        email: signals.foundEmail,
+        email: foundEmail,
         linkedin_url: signals.foundLinkedIn,
         trigger_note:
           ai?.trigger_note ||
-          `your ${business.category || run.vertical} presence in ${
+          `the ${(business.category || run.vertical || "local").toLowerCase()} work your team does around ${
             business.city || run.location
           }`,
         proof_client: ai?.proof_client || "MK Marlow",
         tier: ai?.tier || "B",
         fit_score: ai?.fit_score ?? 70,
         ai_rationale: ai?.ai_rationale || "",
+        email_source: foundEmail ? "apify" : null,
+        is_generic_email: foundEmail ? isGenericEmail(foundEmail) : false,
         status: "pending",
       };
     });
 
     if (rowsToInsert.length > 0) {
-      const { error: insertErr } = await supabase
+      const { data: insertedRows, error: insertErr } = await supabase
         .from("outreach_lead_candidates")
-        .insert(rowsToInsert);
+        .insert(rowsToInsert)
+        .select("id, tier, website, email, is_generic_email, contact_name");
 
       if (insertErr) {
         return { ok: false, error: insertErr.message };
+      }
+
+      // Automatic Hunter enrichment on Tier A & Tier B rows missing a personal email
+      if (isHunterConfigured() && Array.isArray(insertedRows)) {
+        const targets = insertedRows
+          .filter(
+            (r) =>
+              (r.tier === "A" || r.tier === "B") &&
+              (!r.email || r.is_generic_email) &&
+              (r.website || r.email)
+          )
+          .slice(0, 15);
+
+        for (const target of targets) {
+          try {
+            const match = await findDecisionMakerWithHunter(
+              target.website || target.email
+            );
+            if (match) {
+              await supabase
+                .from("outreach_lead_candidates")
+                .update({
+                  contact_name: match.contact_name,
+                  contact_role: match.contact_role || "Owner / Marketing Lead",
+                  email: match.email,
+                  ...(match.linkedin_url
+                    ? { linkedin_url: match.linkedin_url }
+                    : {}),
+                  email_source: "hunter",
+                  email_confidence: match.email_confidence,
+                  is_generic_email: false,
+                  enriched_at: new Date().toISOString(),
+                })
+                .eq("id", target.id);
+            }
+          } catch {
+            // Skip Hunter error on individual lead so import still succeeds cleanly
+          }
+        }
       }
     }
 
@@ -310,6 +359,9 @@ export async function approveCandidateAction(input: {
         trigger_note: input.triggerNote.trim(),
         proof_client: input.proofClient.trim() || "MK Marlow",
         status: "active",
+        auto_follow_up: false,
+        email_source: candidate.email_source || "manual",
+        is_generic_email: isGenericEmail(email),
         reply_tag: null,
         current_step: 1,
         next_touch_at: new Date().toISOString(),
@@ -394,6 +446,9 @@ export async function approveAllATierAction(
           trigger_note: c.trigger_note || "",
           proof_client: c.proof_client || "MK Marlow",
           status: "active",
+          auto_follow_up: false,
+          email_source: c.email_source || "apify",
+          is_generic_email: isGenericEmail(email),
           reply_tag: null,
           current_step: 1,
           next_touch_at: new Date().toISOString(),
@@ -446,6 +501,265 @@ export async function rejectCandidateAction(
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to reject lead.",
+    };
+  }
+}
+
+export async function enrichCandidateWithHunterAction(
+  candidateId: string
+): Promise<
+  ActionResult<{
+    found: boolean;
+    contactName?: string;
+    contactRole?: string;
+    email?: string;
+    linkedinUrl?: string;
+    confidence?: number;
+  }>
+> {
+  try {
+    await requireAdminSession();
+    if (!isHunterConfigured()) {
+      return {
+        ok: false,
+        error:
+          "HUNTER_API_KEY is not configured in Vercel Environment Variables.",
+      };
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data: candidate, error: fetchErr } = await supabase
+      .from("outreach_lead_candidates")
+      .select("id, website, email, linkedin_url, contact_role")
+      .eq("id", candidateId)
+      .single();
+
+    if (fetchErr || !candidate) {
+      return {
+        ok: false,
+        error: fetchErr?.message || "Candidate not found.",
+      };
+    }
+
+    const domainInput = candidate.website || candidate.email || "";
+    if (!domainInput) {
+      return {
+        ok: false,
+        error: "Candidate has no website or email domain to search in Hunter.",
+      };
+    }
+
+    const match = await findDecisionMakerWithHunter(domainInput);
+    const nowIso = new Date().toISOString();
+
+    if (!match) {
+      await supabase
+        .from("outreach_lead_candidates")
+        .update({ enriched_at: nowIso })
+        .eq("id", candidateId);
+      revalidateDiscover();
+      return { ok: true, data: { found: false } };
+    }
+
+    const { error: updateErr } = await supabase
+      .from("outreach_lead_candidates")
+      .update({
+        contact_name: match.contact_name,
+        contact_role: match.contact_role || candidate.contact_role || "",
+        email: match.email,
+        linkedin_url: match.linkedin_url || candidate.linkedin_url || "",
+        email_source: "hunter",
+        email_confidence: match.email_confidence,
+        is_generic_email: false,
+        enriched_at: nowIso,
+      })
+      .eq("id", candidateId);
+
+    if (updateErr) {
+      return { ok: false, error: updateErr.message };
+    }
+
+    revalidateDiscover();
+    return {
+      ok: true,
+      data: {
+        found: true,
+        contactName: match.contact_name,
+        contactRole: match.contact_role,
+        email: match.email,
+        linkedinUrl: match.linkedin_url,
+        confidence: match.email_confidence,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Hunter.io enrichment failed.",
+    };
+  }
+}
+
+export async function bulkEnrichMissingCandidatesAction(
+  batchLimit = 15
+): Promise<
+  ActionResult<{
+    checked: number;
+    enriched: number;
+    noMatch: number;
+    failed: number;
+  }>
+> {
+  try {
+    await requireAdminSession();
+    if (!isHunterConfigured()) {
+      return {
+        ok: false,
+        error:
+          "HUNTER_API_KEY is not configured in Vercel Environment Variables.",
+      };
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data: candidates, error: fetchErr } = await supabase
+      .from("outreach_lead_candidates")
+      .select("id, website, email, linkedin_url, contact_name, contact_role, is_generic_email")
+      .eq("status", "pending")
+      .order("fit_score", { ascending: false })
+      .limit(100);
+
+    if (fetchErr) {
+      return { ok: false, error: fetchErr.message };
+    }
+
+    const eligible = (candidates || [])
+      .filter((c) => {
+        const email = (c.email || "").trim();
+        const name = (c.contact_name || "").trim().toLowerCase();
+        const needsEnrichment =
+          !email ||
+          Boolean(c.is_generic_email) ||
+          isGenericEmail(email) ||
+          !name ||
+          name === "leadership team";
+        return needsEnrichment && Boolean(c.website || email);
+      })
+      .slice(0, Math.min(15, Math.max(1, batchLimit)));
+
+    let checked = 0;
+    let enriched = 0;
+    let noMatch = 0;
+    let failed = 0;
+
+    for (const c of eligible) {
+      checked++;
+      try {
+        const match = await findDecisionMakerWithHunter(
+          c.website || c.email || ""
+        );
+        const nowIso = new Date().toISOString();
+        if (!match) {
+          noMatch++;
+          await supabase
+            .from("outreach_lead_candidates")
+            .update({ enriched_at: nowIso })
+            .eq("id", c.id);
+          continue;
+        }
+        const { error: updErr } = await supabase
+          .from("outreach_lead_candidates")
+          .update({
+            contact_name: match.contact_name,
+            contact_role: match.contact_role || c.contact_role || "",
+            email: match.email,
+            linkedin_url: match.linkedin_url || c.linkedin_url || "",
+            email_source: "hunter",
+            email_confidence: match.email_confidence,
+            is_generic_email: false,
+            enriched_at: nowIso,
+          })
+          .eq("id", c.id);
+        if (updErr) {
+          failed++;
+        } else {
+          enriched++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+
+    revalidateDiscover();
+    return {
+      ok: true,
+      data: { checked, enriched, noMatch, failed },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "Bulk Hunter enrichment failed.",
+    };
+  }
+}
+
+export async function refreshCandidateTriggerAction(
+  candidateId: string
+): Promise<ActionResult<{ triggerNote: string; proofClient: string }>> {
+  try {
+    await requireAdminSession();
+    const supabase = getSupabaseAdmin();
+
+    const { data: candidate, error: fetchErr } = await supabase
+      .from("outreach_lead_candidates")
+      .select("id, company, website, email, contact_role, category")
+      .eq("id", candidateId)
+      .single();
+
+    if (fetchErr || !candidate) {
+      return {
+        ok: false,
+        error: fetchErr?.message || "Candidate not found.",
+      };
+    }
+
+    const result = await researchCompanyHookWithAi({
+      company: candidate.company,
+      website: candidate.website || undefined,
+      email: candidate.email || undefined,
+      contactRole: candidate.contact_role || undefined,
+      category: candidate.category || undefined,
+    });
+
+    const { error: updErr } = await supabase
+      .from("outreach_lead_candidates")
+      .update({
+        trigger_note: result.triggerNote,
+        proof_client: result.proofClient,
+      })
+      .eq("id", candidateId);
+
+    if (updErr) {
+      return { ok: false, error: updErr.message };
+    }
+
+    revalidateDiscover();
+    return {
+      ok: true,
+      data: {
+        triggerNote: result.triggerNote,
+        proofClient: result.proofClient,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to refresh trigger with AI.",
     };
   }
 }

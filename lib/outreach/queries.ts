@@ -1,6 +1,7 @@
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { isApifyConfigured } from "./apify";
 import { getConfiguredAiProvider } from "./ai-qualifier";
+import { isHunterConfigured } from "./hunter";
 import type {
   OutreachKpis,
   OutreachLeadCandidate,
@@ -15,9 +16,11 @@ import { DAILY_SEND_CAP, getSentTodayCount } from "./resend-sender";
 
 export interface OutreachDashboardData {
   configured: boolean;
+  hunterConfigured: boolean;
   dbError: string | null;
   playbooks: OutreachPlaybook[];
   prospects: OutreachProspect[];
+  pendingCandidates: OutreachLeadCandidate[];
   kpis: OutreachKpis;
   serverNowIso: string;
 }
@@ -31,6 +34,7 @@ export interface PlaybooksPageData {
 export interface LeadFinderPageData {
   configured: boolean;
   apifyConfigured: boolean;
+  hunterConfigured: boolean;
   aiProvider: "gemini" | "openai" | null;
   dbError: string | null;
   playbooks: OutreachPlaybook[];
@@ -95,6 +99,7 @@ export async function loadPlaybooksData(): Promise<PlaybooksPageData> {
 
 export async function loadOutreachDashboardData(): Promise<OutreachDashboardData> {
   const serverNowIso = new Date().toISOString();
+  const hunterConfigured = isHunterConfigured();
   const emptyKpis: OutreachKpis = {
     activeCount: 0,
     dueTodayCount: 0,
@@ -109,9 +114,11 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
   if (!isSupabaseConfigured()) {
     return {
       configured: false,
+      hunterConfigured,
       dbError: null,
       playbooks: [],
       prospects: [],
+      pendingCandidates: [],
       kpis: emptyKpis,
       serverNowIso,
     };
@@ -120,7 +127,7 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
   try {
     const supabase = getSupabaseAdmin();
 
-    const [playbooksRes, prospectsRes, logsRes, sentTodayCount] = await Promise.all([
+    const [playbooksRes, prospectsRes, logsRes, pendingCandidatesRes, sentTodayCount] = await Promise.all([
       supabase
         .from("outreach_playbooks")
         .select("*")
@@ -134,6 +141,12 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
         .select("*")
         .order("sent_at", { ascending: false })
         .limit(500),
+      supabase
+        .from("outreach_lead_candidates")
+        .select("*")
+        .eq("status", "pending")
+        .order("fit_score", { ascending: false })
+        .limit(60),
       getSentTodayCount(supabase),
     ]);
 
@@ -142,9 +155,11 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
     if (firstError) {
       return {
         configured: true,
+        hunterConfigured,
         dbError: firstError.message,
         playbooks: [],
         prospects: [],
+        pendingCandidates: [],
         kpis: emptyKpis,
         serverNowIso,
       };
@@ -168,6 +183,8 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
       logs: logsByProspect.get(p.id) || [],
     }));
 
+    const pendingCandidates = (pendingCandidatesRes.data || []) as OutreachLeadCandidate[];
+
     const nowMs = Date.parse(serverNowIso);
     const activeCount = prospects.filter((p) => p.status === "active").length;
     const dueTodayCount = prospects.filter(
@@ -189,9 +206,11 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
 
     return {
       configured: true,
+      hunterConfigured,
       dbError: null,
       playbooks,
       prospects,
+      pendingCandidates,
       kpis: {
         activeCount,
         dueTodayCount,
@@ -207,12 +226,14 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
   } catch (err) {
     return {
       configured: true,
+      hunterConfigured,
       dbError:
         err instanceof Error
           ? err.message
           : "Unable to load outreach command center data.",
       playbooks: [],
       prospects: [],
+      pendingCandidates: [],
       kpis: emptyKpis,
       serverNowIso,
     };
@@ -221,12 +242,14 @@ export async function loadOutreachDashboardData(): Promise<OutreachDashboardData
 
 export async function loadLeadFinderData(): Promise<LeadFinderPageData> {
   const apifyConfigured = isApifyConfigured();
+  const hunterConfigured = isHunterConfigured();
   const aiProvider = getConfiguredAiProvider();
 
   if (!isSupabaseConfigured()) {
     return {
       configured: false,
       apifyConfigured,
+      hunterConfigured,
       aiProvider,
       dbError: null,
       playbooks: [],
@@ -261,6 +284,7 @@ export async function loadLeadFinderData(): Promise<LeadFinderPageData> {
       return {
         configured: true,
         apifyConfigured,
+        hunterConfigured,
         aiProvider,
         dbError: firstError.message,
         playbooks: [],
@@ -272,6 +296,7 @@ export async function loadLeadFinderData(): Promise<LeadFinderPageData> {
     return {
       configured: true,
       apifyConfigured,
+      hunterConfigured,
       aiProvider,
       dbError: null,
       playbooks: (playbooksRes.data || []).map((row) =>
@@ -284,6 +309,7 @@ export async function loadLeadFinderData(): Promise<LeadFinderPageData> {
     return {
       configured: true,
       apifyConfigured,
+      hunterConfigured,
       aiProvider,
       dbError:
         err instanceof Error ? err.message : "Unable to load Lead Finder data.",

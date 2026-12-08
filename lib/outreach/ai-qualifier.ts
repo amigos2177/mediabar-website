@@ -93,18 +93,27 @@ function fallbackProofClient(vertical: string, category: string): string {
 }
 
 function buildSystemPrompt(vertical: string): string {
-  return `You are the B2B outbound research strategist for Media Bar Productions in San Antonio, TX (commercial video production, brand films, project showcases, recruiting videos, and event/gala coverage — $5k–$25k engagements).
+  return `You are the B2B outbound research strategist for Media Bar Productions in San Antonio, TX (commercial video production, brand films, project showcases, recruiting videos, and event/gala coverage, $5k-$25k engagements).
 You are evaluating scraped local businesses in the "${vertical}" vertical to qualify them for cold outreach.
+
+HARD RULES FOR "trigger_note":
+- NEVER mention Google review counts, star ratings, "missing homepage video", "video-free", "no video on site", "impressive momentum", or em dashes (—).
+- Produce ONE natural, specific, positive local observation based on the company's actual website title, meta description, or specialty (e.g. a specific service specialty, recent expansion, named San Antonio neighborhood/project, years in business, or community work).
+- Plain spoken English, under 12 words, lowercase start, no quotes, no trailing period, fitting cleanly after "I was looking at {{company}} earlier and noticed ".
+- Good examples:
+  - "your commercial rooftop solar work around north San Antonio"
+  - "the custom HVAC retrofit work your team does for local facilities"
+  - "your firm's focus on serious commercial trucking cases across Bexar County"
 
 For EACH business in the input array, return an object in the JSON array "leads" with:
 - "index": exact integer index from input
-- "tier": "A" (80-100: established local B2B/high-ticket organization, strong reviews, clear brand film, project showcase, recruiting, or event video opportunity), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
+- "tier": "A" (80-100: established local B2B/high-ticket organization, strong fit for brand film, project showcase, recruiting, or event video), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
 - "fit_score": integer 0 to 100
 - "contact_name": infer a realistic person's name ONLY if clearly present in the email address (e.g. sarah.jones@ -> "Sarah Jones"); otherwise use "Leadership Team"
 - "contact_role": short role like "Owner / Managing Partner" or "Marketing Lead"
-- "trigger_note": a crisp, natural 6-14 word 3x3 research hook that reads cleanly after "quick question re: " and "Noticed " (no quotes, no trailing period). Example: "your 240+ 5-star reviews in San Antonio & commercial project portfolio" or "your Stone Oak orthopedic practice growth & video-free homepage"
-- "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "RBFCU" (corporate/financial/healthcare/regional brands), "Alamo Heights School Foundation" (events/galas/nonprofits/education), "ATMA Energy" (solar/home services/trades), "Guadalupe Regional Medical Center" (medical/healthcare/clinics/med spas)
-- "ai_rationale": 1 concise sentence explaining the score and commercial video production opportunity (brand film, project showcase, recruiting, or event coverage).
+- "trigger_note": follows all HARD RULES above
+- "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "ATMA Energy" (solar/home services/trades), "RBFCU" (corporate/financial/law/regional brands), "AugustHeart" (nonprofits/health foundations/community), "Alamo Heights School Foundation" (events/galas/education), "Guadalupe Regional Medical Center" (medical/healthcare/clinics)
+- "ai_rationale": 1 concise sentence explaining the score and commercial video production opportunity (no em dashes).
 
 Return ONLY valid JSON of the shape: { "leads": [ ... ] }.`;
 }
@@ -223,14 +232,13 @@ function buildHeuristicFallback(
       fit_score: score,
       contact_name: inferNameFromEmail(signals.foundEmail),
       contact_role: "Owner / Marketing Lead",
-      trigger_note:
-        business.reviewsCount > 0
-          ? `your ${business.reviewsCount}+ Google reviews in ${business.city || "San Antonio"} & local reputation`
-          : `your ${business.category || vertical} footprint in ${business.city || "San Antonio"}`,
+      trigger_note: `the ${(business.category || vertical || "commercial")
+        .toLowerCase()
+        .trim()} work your team does around ${business.city || "San Antonio"}`,
       proof_client: fallbackProofClient(vertical, business.category),
       ai_rationale: signals.hasHomepageVideo
         ? "Established local organization with existing video presence; strong fit for upgraded commercial brand film, recruiting, or event coverage."
-        : "Established local organization with no detected homepage video — strong fit for a Media Bar brand film or project showcase.",
+        : "Established local organization with strong fit for a Media Bar brand film or project showcase.",
     };
   });
 }
@@ -513,36 +521,48 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 
 export async function researchCompanyHookWithAi(input: {
   company: string;
+  website?: string;
   email?: string;
   contactRole?: string;
+  category?: string;
 }): Promise<ResearchCompanyResult> {
   const company = input.company.trim();
   const domain =
-    input.email && input.email.includes("@")
+    input.website?.trim() ||
+    (input.email && input.email.includes("@")
       ? input.email.split("@")[1]?.trim() || ""
-      : "";
+      : "");
 
-  const systemPrompt = `You help Ruben Garcia at Media Bar Productions (a San Antonio video production studio) write a short, natural, factual personalization note about a local organization.
+  const systemPrompt = `You help Ruben Garcia at Media Bar Productions (a San Antonio video production studio) write ONE short, natural, positive local observation about a company from their real website.
 
-Rules:
-- Use real facts about the company (what they do in San Antonio, a recent project, new location, community work, annual event, or strong local reputation).
-- Return a crisp 6-14 word phrase that reads naturally right after "I saw " (lowercase start, no quotes, no trailing period, NO em dashes, NO hype words).
-  Good examples:
-  - "your commercial construction projects around San Antonio"
-  - "your new Stone Oak clinic and patient reviews"
-  - "your upcoming annual gala in San Antonio"
-- Also pick the single best local proof client from:
-  "MK Marlow" (construction/industrial/B2B)
-  "RBFCU" (corporate/financial/healthcare/regional brands)
-  "Alamo Heights School Foundation" (events/galas/nonprofits/education)
-  "ATMA Energy" (solar/home services/trades)
-  "Guadalupe Regional Medical Center" (medical/clinics/healthcare)
-- Return ONLY valid JSON: { "triggerNote": "...", "proofClient": "..." }.`;
+STRICT BANNED PHRASES & PATTERNS:
+- NEVER mention Google review counts or star ratings.
+- NEVER mention "missing homepage video", "video-free web presence", "no video on site", or criticize their website.
+- NEVER use "impressive momentum", "elevate", "standout", "flagship", or em dashes (—) / en dashes (–).
 
-  const userPrompt = `Research this organization in or near San Antonio, TX and return the JSON:
-Company: ${company}${domain ? `\nEmail domain: ${domain}` : ""}${
-    input.contactRole ? `\nContact role: ${input.contactRole}` : ""
-  }`;
+REQUIRED OUTPUT FOR "triggerNote":
+- ONE natural, specific, positive local observation from the company's actual website content (a specific service specialty, a recent expansion, a named San Antonio neighborhood or project, years in business, or community work).
+- Plain spoken English, under 12 words, lowercase start, no quotes, no trailing period.
+- Must fit cleanly right after: "I was looking at ${company} earlier and noticed "
+- Good examples:
+  - "your commercial rooftop solar work around north San Antonio"
+  - "the custom HVAC retrofit work your team does for local facilities"
+  - "your firm's focus on serious commercial trucking cases across Bexar County"
+
+Also pick the single best local proof client from:
+- "MK Marlow" (construction/industrial/B2B)
+- "ATMA Energy" (solar/home services/trades)
+- "RBFCU" (corporate/financial/law/regional brands)
+- "AugustHeart" (nonprofits/health foundations/community)
+- "Alamo Heights School Foundation" (events/galas/education)
+- "Guadalupe Regional Medical Center" (medical/clinics/healthcare)
+
+Return ONLY valid JSON: { "triggerNote": "...", "proofClient": "..." }.`;
+
+  const userPrompt = `Look up this organization in or near San Antonio, TX and return the JSON:
+Company: ${company}${domain ? `\nWebsite / Domain: ${domain}` : ""}${
+    input.category ? `\nCategory: ${input.category}` : ""
+  }${input.contactRole ? `\nContact role: ${input.contactRole}` : ""}`;
 
   const geminiKey = getGeminiKey();
   let lastError = "";

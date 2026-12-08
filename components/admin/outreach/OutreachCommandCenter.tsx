@@ -35,6 +35,7 @@ import type {
   OutreachProspect,
   PlaybookStep,
 } from "@/lib/outreach/types";
+import { DailyRhythmChecklist } from "./DailyRhythmChecklist";
 import { MorningSprintView } from "./MorningSprintView";
 import { ReplyPivotDrawer } from "./ReplyPivotDrawer";
 
@@ -720,6 +721,19 @@ export function OutreachCommandCenter({
               : "Seed Default SA Commercial Playbook"}
           </button>
         </div>
+      )}
+
+      {/* Daily Outreach Rhythm Checklist (resets daily at midnight CST) */}
+      {configured && !dbError && (
+        <DailyRhythmChecklist
+          playbooks={playbooks}
+          prospects={prospects}
+          pendingCandidates={pendingCandidates}
+          kpis={kpis}
+          serverNowIso={serverNowIso}
+          onOpenSprint={() => setWorkspaceMode("sprint")}
+          onOpenQueue={() => setWorkspaceMode("queue")}
+        />
       )}
 
       {/* Top-Level Mode Switcher: Morning Sprint vs Queue */}

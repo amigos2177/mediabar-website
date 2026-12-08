@@ -10,7 +10,7 @@ export const POST = createSpotlightHandler({
   send: async (mail, idempotencyKey) => {
     const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
       from: 'Media Bar Website <forms@mediabarproductions.com>',
-      to: 'contact@mediabarproductions.com',
+      to: 'ruben@mediabarproductions.com',
       ...mail,
     }, { idempotencyKey })
     return !error && Boolean(data?.id)

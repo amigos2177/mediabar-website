@@ -371,6 +371,15 @@ export function PlaybooksManager({
                 {"{{trigger_note}}"}
               </code>{" "}
               <code className="outreach-mono" style={{ color: "#c9a84c" }}>
+                {"{{company_possessive}}"}
+              </code>{" "}
+              <code className="outreach-mono" style={{ color: "#c9a84c" }}>
+                {"{{subject_topic}}"}
+              </code>{" "}
+              <code className="outreach-mono" style={{ color: "#c9a84c" }}>
+                {"{{opening_line}}"}
+              </code>{" "}
+              <code className="outreach-mono" style={{ color: "#c9a84c" }}>
                 {"{{proof_client}}"}
               </code>
             </div>

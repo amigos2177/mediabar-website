@@ -46,18 +46,17 @@ export const DEFAULT_SA_COMMERCIAL_PLAYBOOK: {
       step_number: 1,
       day_offset: 0,
       channel: "email",
-      label: "Email #1 - Local Intro",
-      subject_template: "quick question about {{company}}",
+      label: "Email #1 - Tailored Opening + Low-Friction Reply CTA",
+      subject_template: "{{company_possessive}} {{subject_topic}}",
       body_template: `Hi {{contact_name}},
 
-I saw {{trigger_note}} and wanted to say hello. I run Media Bar Productions here in San Antonio. We shoot commercial and brand videos for local companies like {{proof_client}}.
+{{opening_line}}
 
-If you all have any video projects coming up this year for the website, recruiting, or social, I would love to put a few ideas in front of you. Open to a quick 10 minute call next week?
+I'm the owner of Media Bar Productions, a video production company here in San Antonio. In one shoot day, with about 90 minutes of your team's time, we make a short film of a real project that you can put on your site and in every quote you send.
 
-Best,
-Ruben Garcia
-Media Bar Productions
-San Antonio, TX`,
+Mind if I send a 60-second one we did for {{proof_client}}?
+
+Ruben`,
     },
     {
       step_number: 2,
@@ -72,7 +71,7 @@ San Antonio, TX`,
       day_offset: 5,
       channel: "email_thread",
       label: "Email #2 - Work Link Follow-Up",
-      subject_template: "Re: quick question about {{company}}",
+      subject_template: "Re: {{company_possessive}} {{subject_topic}}",
       body_template: `Hi {{contact_name}},
 
 Following up on my note from earlier this week. Here is a link to some of the work we have shot around San Antonio for teams like {{proof_client}}:
@@ -97,7 +96,7 @@ Ruben`,
       day_offset: 17,
       channel: "email_breakup",
       label: "Email #3 - Short Close",
-      subject_template: "Re: quick question about {{company}}",
+      subject_template: "Re: {{company_possessive}} {{subject_topic}}",
       body_template: `Hi {{contact_name}},
 
 I will leave it here for now. If {{company}} ever needs a local crew in San Antonio for a commercial, company video, or recruiting shoot, just reply to this thread anytime.
@@ -215,7 +214,8 @@ export function interpolateTemplate(
     | "trigger_note"
     | "proof_client"
     | "tracked_reel_slug"
-  >
+  > &
+    Partial<Pick<OutreachProspect, "subject_topic" | "opening_line">>
 ): string {
   const fullName = (prospect.contact_name || "").trim() || "there";
   const lowerFull = fullName.toLowerCase();
@@ -232,15 +232,30 @@ export function interpolateTemplate(
   const trackedReelUrl = trackedReelSlug
     ? `https://www.mediabarproductions.com/r/${encodeURIComponent(trackedReelSlug)}`
     : "https://www.mediabarproductions.com/work";
+  const companyName = (prospect.company || "").trim() || "your team";
+  const companyPossessive =
+    companyName === "your team"
+      ? "your team's"
+      : /s$/i.test(companyName)
+      ? `${companyName}'`
+      : `${companyName}'s`;
+  const triggerNote =
+    (prospect.trigger_note || "").trim() || "your work around San Antonio";
+  const subjectTopic = (prospect.subject_topic || "").trim() || "projects";
+  const openingLine =
+    (prospect.opening_line || "").trim() ||
+    `I came across ${companyName} and noticed ${triggerNote}.`;
   const values: Record<string, string> = {
     contact_name: firstName,
     contact_full_name: fullName,
     first_name: firstName,
     contact_role: (prospect.contact_role || "").trim(),
-    company: (prospect.company || "").trim() || "your team",
+    company: companyName,
+    company_possessive: companyPossessive,
     email: (prospect.email || "").trim(),
-    trigger_note:
-      (prospect.trigger_note || "").trim() || "your work around San Antonio",
+    trigger_note: triggerNote,
+    subject_topic: subjectTopic,
+    opening_line: openingLine,
     proof_client: (prospect.proof_client || "").trim() || "MK Marlow",
     tracked_reel_url: trackedReelUrl,
   };

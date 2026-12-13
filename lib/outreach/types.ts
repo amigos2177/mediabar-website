@@ -83,6 +83,8 @@ export interface OutreachProspect {
   email: string;
   linkedin_url: string;
   trigger_note: string;
+  subject_topic?: string;
+  opening_line?: string;
   proof_client: string;
   status: ProspectStatus;
   reply_tag: ReplyTag | null;
@@ -151,6 +153,8 @@ export interface OutreachLeadCandidate {
   email: string;
   linkedin_url: string;
   trigger_note: string;
+  subject_topic?: string;
+  opening_line?: string;
   proof_client: string;
   tier: LeadTier;
   fit_score: number;

@@ -225,6 +225,8 @@ export async function syncAndQualifyRunAction(runRowId: string): Promise<
           `the ${(business.category || run.vertical || "local").toLowerCase()} work your team does around ${
             business.city || run.location
           }`,
+        subject_topic: ai?.subject_topic || "",
+        opening_line: ai?.opening_line || "",
         proof_client: ai?.proof_client || "MK Marlow",
         tier: ai?.tier || "B",
         fit_score: ai?.fit_score ?? 70,
@@ -323,6 +325,8 @@ export async function approveCandidateAction(input: {
   email: string;
   linkedinUrl: string;
   triggerNote: string;
+  subjectTopic?: string;
+  openingLine?: string;
   proofClient: string;
   playbookId: string | null;
 }): Promise<ActionResult<{ prospectId: string }>> {
@@ -357,6 +361,8 @@ export async function approveCandidateAction(input: {
         email,
         linkedin_url: input.linkedinUrl.trim(),
         trigger_note: input.triggerNote.trim(),
+        subject_topic: (input.subjectTopic ?? candidate.subject_topic ?? "").trim(),
+        opening_line: (input.openingLine ?? candidate.opening_line ?? "").trim(),
         proof_client: input.proofClient.trim() || "MK Marlow",
         status: "active",
         auto_follow_up: false,
@@ -393,6 +399,8 @@ export async function approveCandidateAction(input: {
         email,
         linkedin_url: input.linkedinUrl.trim(),
         trigger_note: input.triggerNote.trim(),
+        subject_topic: (input.subjectTopic ?? candidate.subject_topic ?? "").trim(),
+        opening_line: (input.openingLine ?? candidate.opening_line ?? "").trim(),
         proof_client: input.proofClient.trim() || "MK Marlow",
       })
       .eq("id", input.candidateId);
@@ -444,6 +452,8 @@ export async function approveAllATierAction(
           email,
           linkedin_url: c.linkedin_url || "",
           trigger_note: c.trigger_note || "",
+          subject_topic: c.subject_topic || "",
+          opening_line: c.opening_line || "",
           proof_client: c.proof_client || "MK Marlow",
           status: "active",
           auto_follow_up: false,
@@ -707,14 +717,21 @@ export async function bulkEnrichMissingCandidatesAction(
 
 export async function refreshCandidateTriggerAction(
   candidateId: string
-): Promise<ActionResult<{ triggerNote: string; proofClient: string }>> {
+): Promise<
+  ActionResult<{
+    triggerNote: string;
+    subjectTopic: string;
+    openingLine: string;
+    proofClient: string;
+  }>
+> {
   try {
     await requireAdminSession();
     const supabase = getSupabaseAdmin();
 
     const { data: candidate, error: fetchErr } = await supabase
       .from("outreach_lead_candidates")
-      .select("id, company, website, email, contact_role, category")
+      .select("id, company, website, email, contact_role, category, playbook_id")
       .eq("id", candidateId)
       .single();
 
@@ -725,18 +742,31 @@ export async function refreshCandidateTriggerAction(
       };
     }
 
+    let vertical: string | undefined;
+    if (candidate.playbook_id) {
+      const { data: pb } = await supabase
+        .from("outreach_playbooks")
+        .select("vertical")
+        .eq("id", candidate.playbook_id)
+        .maybeSingle();
+      vertical = pb?.vertical || undefined;
+    }
+
     const result = await researchCompanyHookWithAi({
       company: candidate.company,
       website: candidate.website || undefined,
       email: candidate.email || undefined,
       contactRole: candidate.contact_role || undefined,
       category: candidate.category || undefined,
+      vertical,
     });
 
     const { error: updErr } = await supabase
       .from("outreach_lead_candidates")
       .update({
         trigger_note: result.triggerNote,
+        ...(result.subjectTopic ? { subject_topic: result.subjectTopic } : {}),
+        ...(result.openingLine ? { opening_line: result.openingLine } : {}),
         proof_client: result.proofClient,
       })
       .eq("id", candidateId);
@@ -750,6 +780,8 @@ export async function refreshCandidateTriggerAction(
       ok: true,
       data: {
         triggerNote: result.triggerNote,
+        subjectTopic: result.subjectTopic,
+        openingLine: result.openingLine,
         proofClient: result.proofClient,
       },
     };

@@ -142,6 +142,8 @@ export function OutreachCommandCenter({
   const [email, setEmail] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [triggerNote, setTriggerNote] = useState("");
+  const [subjectTopic, setSubjectTopic] = useState("");
+  const [openingLine, setOpeningLine] = useState("");
   const [proofClientPreset, setProofClientPreset] = useState<string>(
     playbooks[0]?.default_proof_client || "MK Marlow"
   );
@@ -253,10 +255,13 @@ export function OutreachCommandCenter({
     setFormError(null);
     setResearchingNote(true);
     startTransition(async () => {
+      const selectedPlaybook =
+        playbooks.find((pb) => pb.id === playbookId) || playbooks[0];
       const res = await researchProspectNoteAction({
         company,
         email,
         contactRole,
+        vertical: selectedPlaybook?.vertical,
       });
       setResearchingNote(false);
       if (!res.ok || !res.data) {
@@ -264,6 +269,8 @@ export function OutreachCommandCenter({
         return;
       }
       setTriggerNote(res.data.triggerNote);
+      if (res.data.subjectTopic) setSubjectTopic(res.data.subjectTopic);
+      if (res.data.openingLine) setOpeningLine(res.data.openingLine);
       if (
         (PROOF_CLIENT_PRESETS as readonly string[]).includes(
           res.data.proofClient
@@ -293,6 +300,8 @@ export function OutreachCommandCenter({
         email,
         linkedin_url: linkedinUrl,
         trigger_note: triggerNote,
+        subject_topic: subjectTopic,
+        opening_line: openingLine,
         proof_client: effectiveProofClient,
         playbook_id: effectivePlaybookId,
       });
@@ -308,6 +317,8 @@ export function OutreachCommandCenter({
       setEmail("");
       setLinkedinUrl("");
       setTriggerNote("");
+      setSubjectTopic("");
+      setOpeningLine("");
       setCustomProofClient("");
       setActiveTab("due_today");
       if (res.data?.id) {
@@ -1013,6 +1024,38 @@ export function OutreachCommandCenter({
             </div>
 
             <div className="outreach-field">
+              <label className="outreach-label" htmlFor="qa-subject-topic">
+                Subject Topic (First Email)
+              </label>
+              <input
+                id="qa-subject-topic"
+                value={subjectTopic}
+                onChange={(e) => setSubjectTopic(e.target.value)}
+                placeholder="e.g. carport projects, spring gala"
+                className="outreach-input"
+              />
+              <p style={{ fontSize: 11, color: "#8a8a8a", marginTop: 4 }}>
+                Subject reads: {(company.trim() || "Company")}
+                {/s$/i.test(company.trim()) ? "'" : "'s"}{" "}
+                {subjectTopic.trim() || "projects"}
+              </p>
+            </div>
+
+            <div className="outreach-field outreach-field-span-2">
+              <label className="outreach-label" htmlFor="qa-opening-line">
+                Opening Line (First Email)
+              </label>
+              <textarea
+                id="qa-opening-line"
+                value={openingLine}
+                onChange={(e) => setOpeningLine(e.target.value)}
+                rows={2}
+                placeholder="e.g. Your carport installs look great in photos, but photos don't show a buyer how your crew works on site, and that's usually what wins the quote."
+                className="outreach-textarea"
+              />
+            </div>
+
+            <div className="outreach-field">
               <label className="outreach-label" htmlFor="qa-proof">
                 Local Proof Client
               </label>
@@ -1327,6 +1370,25 @@ export function OutreachCommandCenter({
                           }}
                         >
                           Note: {prospect.trigger_note}
+                        </p>
+                      )}
+                      {(prospect.subject_topic || prospect.opening_line) && (
+                        <p
+                          style={{
+                            fontSize: 12,
+                            color: "#a3a3a3",
+                            marginTop: 3,
+                          }}
+                        >
+                          {prospect.subject_topic
+                            ? `Subject topic: ${prospect.subject_topic}`
+                            : ""}
+                          {prospect.subject_topic && prospect.opening_line
+                            ? " · "
+                            : ""}
+                          {prospect.opening_line
+                            ? `Opening: ${prospect.opening_line}`
+                            : ""}
                         </p>
                       )}
                     </div>

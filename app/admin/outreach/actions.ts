@@ -121,6 +121,8 @@ export interface CreateProspectInput {
   email: string;
   linkedin_url?: string;
   trigger_note: string;
+  subject_topic?: string;
+  opening_line?: string;
   proof_client: string;
   playbook_id: string | null;
   notes?: string;
@@ -154,6 +156,8 @@ export async function createProspectAction(
         email,
         linkedin_url: (input.linkedin_url || "").trim(),
         trigger_note: triggerNote,
+        subject_topic: (input.subject_topic || "").trim(),
+        opening_line: (input.opening_line || "").trim(),
         proof_client: (input.proof_client || "MK Marlow").trim(),
         status: "active",
         auto_follow_up: false,
@@ -598,8 +602,15 @@ export async function researchProspectNoteAction(input: {
   company: string;
   email?: string;
   contactRole?: string;
+  vertical?: string;
 }): Promise<
-  ActionResult<{ triggerNote: string; proofClient: string; provider: string }>
+  ActionResult<{
+    triggerNote: string;
+    subjectTopic: string;
+    openingLine: string;
+    proofClient: string;
+    provider: string;
+  }>
 > {
   try {
     await requireAdminSession();
@@ -615,6 +626,7 @@ export async function researchProspectNoteAction(input: {
       company,
       email: input.email,
       contactRole: input.contactRole,
+      vertical: input.vertical,
     });
 
     return { ok: true, data: result };
@@ -1012,19 +1024,36 @@ export async function enrichProspectWithHunterAction(
 
 export async function refreshProspectTriggerAction(
   prospectId: string
-): Promise<ActionResult<{ triggerNote: string; proofClient: string }>> {
+): Promise<
+  ActionResult<{
+    triggerNote: string;
+    subjectTopic: string;
+    openingLine: string;
+    proofClient: string;
+  }>
+> {
   try {
     await requireAdminSession();
     const supabase = getSupabaseAdmin();
 
     const { data: prospect, error: fetchErr } = await supabase
       .from("outreach_prospects")
-      .select("id, company, email, contact_role, notes")
+      .select("id, company, email, contact_role, notes, playbook_id")
       .eq("id", prospectId)
       .single();
 
     if (fetchErr || !prospect) {
       return { ok: false, error: fetchErr?.message || "Prospect not found." };
+    }
+
+    let vertical: string | undefined;
+    if (prospect.playbook_id) {
+      const { data: pb } = await supabase
+        .from("outreach_playbooks")
+        .select("vertical")
+        .eq("id", prospect.playbook_id)
+        .maybeSingle();
+      vertical = pb?.vertical || undefined;
     }
 
     const websiteMatch = (prospect.notes || "").match(/Website:\s*(\S+)/i);
@@ -1033,12 +1062,15 @@ export async function refreshProspectTriggerAction(
       website: websiteMatch?.[1],
       email: prospect.email || undefined,
       contactRole: prospect.contact_role || undefined,
+      vertical,
     });
 
     const { error: updErr } = await supabase
       .from("outreach_prospects")
       .update({
         trigger_note: result.triggerNote,
+        ...(result.subjectTopic ? { subject_topic: result.subjectTopic } : {}),
+        ...(result.openingLine ? { opening_line: result.openingLine } : {}),
         proof_client: result.proofClient,
       })
       .eq("id", prospectId);
@@ -1052,6 +1084,8 @@ export async function refreshProspectTriggerAction(
       ok: true,
       data: {
         triggerNote: result.triggerNote,
+        subjectTopic: result.subjectTopic,
+        openingLine: result.openingLine,
         proofClient: result.proofClient,
       },
     };
@@ -1235,6 +1269,8 @@ export async function approveCandidateAndSendAction(input: {
         email,
         linkedin_url: candidate.linkedin_url || "",
         trigger_note: candidate.trigger_note || "",
+        subject_topic: candidate.subject_topic || "",
+        opening_line: candidate.opening_line || "",
         proof_client: input.proofClient.trim() || candidate.proof_client || "MK Marlow",
         status: "active",
         auto_follow_up: false,

@@ -73,6 +73,8 @@ interface CandidateEdits {
   email: string;
   linkedinUrl: string;
   triggerNote: string;
+  subjectTopic: string;
+  openingLine: string;
   proofClient: string;
 }
 
@@ -142,6 +144,8 @@ export function LeadFinderClient({
         email: c.email || "",
         linkedinUrl: c.linkedin_url || "",
         triggerNote: c.trigger_note || "",
+        subjectTopic: c.subject_topic || "",
+        openingLine: c.opening_line || "",
         proofClient: c.proof_client || "MK Marlow",
       }
     );
@@ -219,6 +223,8 @@ export function LeadFinderClient({
         email: e.email,
         linkedinUrl: e.linkedinUrl,
         triggerNote: e.triggerNote,
+        subjectTopic: e.subjectTopic,
+        openingLine: e.openingLine,
         proofClient: e.proofClient,
         playbookId: playbookId || playbooks[0]?.id || null,
       });
@@ -325,6 +331,8 @@ export function LeadFinderClient({
       }
       patchEdits(c, {
         triggerNote: res.data.triggerNote,
+        ...(res.data.subjectTopic ? { subjectTopic: res.data.subjectTopic } : {}),
+        ...(res.data.openingLine ? { openingLine: res.data.openingLine } : {}),
         proofClient: res.data.proofClient,
       });
       showToast(`Refreshed natural trigger for ${c.company}.`);
@@ -927,6 +935,34 @@ export function LeadFinderClient({
                             patchEdits(c, { triggerNote: ev.target.value })
                           }
                           className="outreach-input"
+                        />
+                      </div>
+
+                      <div className="outreach-field">
+                        <label className="outreach-label">
+                          Subject Topic (First Email)
+                        </label>
+                        <input
+                          value={e.subjectTopic}
+                          onChange={(ev) =>
+                            patchEdits(c, { subjectTopic: ev.target.value })
+                          }
+                          placeholder="e.g. carport projects"
+                          className="outreach-input"
+                        />
+                      </div>
+
+                      <div className="outreach-field outreach-field-span-2">
+                        <label className="outreach-label">
+                          Opening Line (First Email)
+                        </label>
+                        <textarea
+                          value={e.openingLine}
+                          onChange={(ev) =>
+                            patchEdits(c, { openingLine: ev.target.value })
+                          }
+                          rows={2}
+                          className="outreach-textarea"
                         />
                       </div>
 

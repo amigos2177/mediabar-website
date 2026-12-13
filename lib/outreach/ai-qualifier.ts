@@ -14,9 +14,25 @@ export interface QualifiedLeadOutput {
   contact_name: string;
   contact_role: string;
   trigger_note: string;
+  subject_topic: string;
+  opening_line: string;
   proof_client: string;
   ai_rationale: string;
 }
+
+const FIRST_EMAIL_FIELD_RULES = `HARD RULES FOR "subject_topic" (the words that follow the company name in the first email's subject, as in "Acme Solar's carport projects"):
+- 1 to 3 lowercase words naming the specific kind of work, service, or event this company is known for.
+- Usually ends in "projects" (e.g. "carport projects", "rescue projects", "rooftop projects"). For an organization known for a named event, use the event instead (e.g. "spring gala", "annual luncheon"). For a firm or clinic, a plain noun is fine (e.g. "client stories").
+- No company name, no punctuation, no quotes.
+
+HARD RULES FOR "opening_line" (the first sentence of the first cold email, right after "Hi <name>,"):
+- ONE sentence, 15 to 30 words, plain spoken English, no em dashes or en dashes, no exclamation marks.
+- Start by naming one real, specific thing about this company from its actual website (a service, a kind of project, an event, a neighborhood, years in business), then name the problem a short film solves for them: buyers, clients, donors, or guests can't see how their people actually work from photos or text alone.
+- Speak to them directly ("your"), never mention their website lacking video, review counts, or star ratings, and never sound like a marketer.
+- Good examples:
+  - "Your carport installs look great in photos, but photos don't show a buyer how your crew works on site, and that's usually what wins the quote."
+  - "Your spring gala clearly takes months of work, and most of what made the night special is gone once the room clears."
+  - "Families pick a clinic on whether they trust the people, and your team's bedside manner is hard to show on a services page."`;
 
 function getGeminiKey(): string {
   return (
@@ -105,6 +121,8 @@ HARD RULES FOR "trigger_note":
   - "the custom HVAC retrofit work your team does for local facilities"
   - "your firm's focus on serious commercial trucking cases across Bexar County"
 
+${FIRST_EMAIL_FIELD_RULES}
+
 For EACH business in the input array, return an object in the JSON array "leads" with:
 - "index": exact integer index from input
 - "tier": "A" (80-100: established local B2B/high-ticket organization, strong fit for brand film, project showcase, recruiting, or event video), "B" (60-79: solid fit), or "C" (0-59: franchise/national chain, tiny solo shop, or weak fit)
@@ -112,6 +130,8 @@ For EACH business in the input array, return an object in the JSON array "leads"
 - "contact_name": infer a realistic person's name ONLY if clearly present in the email address (e.g. sarah.jones@ -> "Sarah Jones"); otherwise use "Leadership Team"
 - "contact_role": short role like "Owner / Managing Partner" or "Marketing Lead"
 - "trigger_note": follows all HARD RULES above
+- "subject_topic": follows all HARD RULES above
+- "opening_line": follows all HARD RULES above
 - "proof_client": pick the single best local proof client from: "MK Marlow" (construction/industrial/B2B), "ATMA Energy" (solar/home services/trades), "RBFCU" (corporate/financial/law/regional brands), "AugustHeart" (nonprofits/health foundations/community), "Alamo Heights School Foundation" (events/galas/education), "Guadalupe Regional Medical Center" (medical/healthcare/clinics)
 - "ai_rationale": 1 concise sentence explaining the score and commercial video production opportunity (no em dashes).
 
@@ -235,6 +255,8 @@ function buildHeuristicFallback(
       trigger_note: `the ${(business.category || vertical || "commercial")
         .toLowerCase()
         .trim()} work your team does around ${business.city || "San Antonio"}`,
+      subject_topic: "",
+      opening_line: "",
       proof_client: fallbackProofClient(vertical, business.category),
       ai_rationale: signals.hasHomepageVideo
         ? "Established local organization with existing video presence; strong fit for upgraded commercial brand film, recruiting, or event coverage."
@@ -321,6 +343,8 @@ export async function qualifyLeadsWithAi(
         contact_name: (out.contact_name || fb.contact_name).trim(),
         contact_role: (out.contact_role || fb.contact_role).trim(),
         trigger_note: (out.trigger_note || fb.trigger_note).trim(),
+        subject_topic: cleanSubjectTopic(out.subject_topic || fb.subject_topic),
+        opening_line: cleanOpeningLine(out.opening_line || fb.opening_line),
         proof_client: (out.proof_client || fb.proof_client).trim(),
         ai_rationale: (out.ai_rationale || fb.ai_rationale).trim(),
       });
@@ -496,8 +520,32 @@ Style rules:
 
 export interface ResearchCompanyResult {
   triggerNote: string;
+  subjectTopic: string;
+  openingLine: string;
   proofClient: string;
   provider: "gemini" | "openai";
+}
+
+export function cleanSubjectTopic(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/["'.,:;!?—–]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .split(" ")
+    .slice(0, 4)
+    .join(" ");
+}
+
+export function cleanOpeningLine(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let line = raw.replace(/[—–]/g, ",").replace(/\s+/g, " ").trim();
+  line = line.replace(/^["']+|["']+$/g, "").trim();
+  if (!line) return "";
+  line = line.charAt(0).toUpperCase() + line.slice(1);
+  if (!/[.?]$/.test(line)) line = `${line}.`;
+  return line;
 }
 
 function extractJsonObject(raw: string): Record<string, unknown> | null {
@@ -525,6 +573,7 @@ export async function researchCompanyHookWithAi(input: {
   email?: string;
   contactRole?: string;
   category?: string;
+  vertical?: string;
 }): Promise<ResearchCompanyResult> {
   const company = input.company.trim();
   const domain =
@@ -557,12 +606,15 @@ Also pick the single best local proof client from:
 - "Alamo Heights School Foundation" (events/galas/education)
 - "Guadalupe Regional Medical Center" (medical/clinics/healthcare)
 
-Return ONLY valid JSON: { "triggerNote": "...", "proofClient": "..." }.`;
+Also write the two fields used by the first cold email. They use the same rules as below, with JSON keys "subjectTopic" and "openingLine":
+${FIRST_EMAIL_FIELD_RULES}
+
+Return ONLY valid JSON: { "triggerNote": "...", "subjectTopic": "...", "openingLine": "...", "proofClient": "..." }.`;
 
   const userPrompt = `Look up this organization in or near San Antonio, TX and return the JSON:
 Company: ${company}${domain ? `\nWebsite / Domain: ${domain}` : ""}${
     input.category ? `\nCategory: ${input.category}` : ""
-  }${input.contactRole ? `\nContact role: ${input.contactRole}` : ""}`;
+  }${input.vertical ? `\nOutreach vertical: ${input.vertical}` : ""}${input.contactRole ? `\nContact role: ${input.contactRole}` : ""}`;
 
   const geminiKey = getGeminiKey();
   let lastError = "";
@@ -612,6 +664,8 @@ Company: ${company}${domain ? `\nWebsite / Domain: ${domain}` : ""}${
               .trim()
               .replace(/[—–]/g, ",")
               .replace(/\.$/, ""),
+            subjectTopic: cleanSubjectTopic(parsed.subjectTopic),
+            openingLine: cleanOpeningLine(parsed.openingLine),
             proofClient:
               typeof parsed.proofClient === "string" && parsed.proofClient.trim()
                 ? parsed.proofClient.trim()
@@ -657,6 +711,8 @@ Company: ${company}${domain ? `\nWebsite / Domain: ${domain}` : ""}${
             .trim()
             .replace(/[—–]/g, ",")
             .replace(/\.$/, ""),
+          subjectTopic: cleanSubjectTopic(parsed.subjectTopic),
+          openingLine: cleanOpeningLine(parsed.openingLine),
           proofClient:
             typeof parsed.proofClient === "string" && parsed.proofClient.trim()
               ? parsed.proofClient.trim()

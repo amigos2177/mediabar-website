@@ -89,6 +89,8 @@ async function handleCronFollowUps(req: Request) {
         email,
         linkedin_url,
         trigger_note,
+        subject_topic,
+        opening_line,
         proof_client,
         status,
         reply_tag,

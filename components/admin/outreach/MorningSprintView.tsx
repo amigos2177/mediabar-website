@@ -213,6 +213,8 @@ export function MorningSprintView({
         company: currentCandidate.company,
         email: currentCandidate.email,
         trigger_note: currentCandidate.trigger_note,
+        subject_topic: currentCandidate.subject_topic,
+        opening_line: currentCandidate.opening_line,
         proof_client: effectiveProofClient,
         tracked_reel_slug: null,
       });
@@ -232,6 +234,8 @@ export function MorningSprintView({
         company: currentCandidate.company,
         email: currentCandidate.email,
         trigger_note: currentCandidate.trigger_note,
+        subject_topic: currentCandidate.subject_topic,
+        opening_line: currentCandidate.opening_line,
         proof_client: effectiveProofClient,
         tracked_reel_slug: null,
       });

@@ -105,6 +105,7 @@ export default function Footer() {
             <a href="/project-planner" className="mbp-footer-link" style={footerLink}>Project Planner</a>
             <a href="/work/rbfcu-go-beyond-banking" className="mbp-footer-link" style={footerLink}>RBFCU Case Study</a>
             <a href="/work/upper-deck-video-production" className="mbp-footer-link" style={footerLink}>Upper Deck Case Study</a>
+            <a href="/work/knorr-not-your-knorr-dinary-drive-thru" className="mbp-footer-link" style={footerLink}>H-E-B &amp; Knorr Effie Case Study</a>
             <a href="/work/ae-forged-by-war-host-production" className="mbp-footer-link" style={footerLink}>A&amp;E Documentary Production</a>
             <a href="/faq" className="mbp-footer-link" style={footerLink}>FAQ</a>
             <a href="/resources/video-production-faq" className="mbp-footer-link" style={footerLink}>Video Production Guide</a>

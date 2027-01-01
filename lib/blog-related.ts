@@ -63,7 +63,17 @@ const relatedBySlug: Record<string, string[]> = {
   ],
   'in-house-video-vs-production-company-texas': [
     'raw-footage-ownership-video-production',
+    'san-antonio-production-studio-rental-checklist',
     'best-video-production-san-antonio',
+  ],
+  'filming-henry-b-gonzalez-convention-center': [
+    'san-antonio-conference-video-services',
+    'conference-video-production-guide',
+    'event-video-roi-strategy-2026',
+  ],
+  'san-antonio-production-studio-rental-checklist': [
+    'in-house-video-vs-production-company-texas',
+    'raw-footage-ownership-video-production',
     'corporate-video-multi-format-strategy',
   ],
   'recruiting-video-production': [

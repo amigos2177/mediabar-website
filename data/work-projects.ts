@@ -322,7 +322,9 @@ export const workProjects: WorkProject[] = [
     "category": "Corporate",
     "year": "2023",
     "serviceHref": "/video-production/corporate",
-    "updated": "2026-11-15",
+    "caseStudyHref": "/work/knorr-not-your-knorr-dinary-drive-thru",
+    "caseStudyTitle": "H-E-B & Knorr Effie Finalist Case Study",
+    "updated": "2027-01-01",
     projectNotes: {
       heading: 'About This Film',
       paragraphs: [
